@@ -69,6 +69,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private val Accent = Color(0xFF168771)
+private const val MIN_MATCH = 0.6 // the Mac's own cut-off for photos that don't fit the 3D shape
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -110,13 +111,15 @@ fun ShapeScan(state: ScanState = viewModel()) {
         }.onFailure { notice = "PNGを保存できませんでした。" }
     }
 
-    BackHandler(state.page != Page.CAMERA) { state.backToCamera() }
+    // From the photo for the solid, back means the result (the orbit's photos are kept either way).
+    val back = { if (state.page == Page.SHOT) state.showResult() else state.backToCamera() }
+    BackHandler(state.page != Page.CAMERA) { back() }
 
     Column(Modifier.fillMaxSize()) {
         AppHeader(
             showBack = state.page != Page.CAMERA,
-            onBack = { state.backToCamera() },
-            backLabel = "撮影に戻る",
+            onBack = back,
+            backLabel = if (state.page == Page.SHOT) "結果に戻る" else "撮影に戻る",
         ) {
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "その他") }
@@ -141,6 +144,7 @@ fun ShapeScan(state: ScanState = viewModel()) {
             when (state.page) {
                 Page.CAMERA -> CameraPanel(state, onSend = { if (state.host.isBlank()) hostDialog = true else state.send() })
                 Page.ANALYZING -> Analyzing(state, onHost = { hostDialog = true })
+                Page.SHOT -> CameraPanel(state, onSend = {}, shot = true)
                 Page.RESULT -> if (project != null) ResultPanel(state, project, onEdit = { editing = true })
             }
         }
@@ -219,25 +223,44 @@ fun ResultPanel(state: ScanState, project: Project, onEdit: () -> Unit) {
     val reconstruction = state.reconstruction
     val opening = remember { Animatable(state.opening) }
     LaunchedEffect(project) { opening.snapTo(state.opening) }
+    // Just stood on the new photo: let it open by itself.
+    LaunchedEffect(state.autoplay) {
+        if (!state.autoplay) return@LaunchedEffect
+        state.autoplay = false
+        opening.snapTo(0f)
+        delay(800)
+        opening.animateTo(1f, tween(2400))
+        state.opening = 1f
+    }
     val slot = state.viewSlot
-    val view = reconstruction?.views?.firstOrNull { it.slot == slot }
-    val photo = remember(slot, state.photos.toList()) { decode(slot?.let { state.photos.getOrNull(it) }) }
+    val shot = state.shot
+    val camera = if (slot == SHOT) shot?.camera else reconstruction?.views?.firstOrNull { it.slot == slot }?.camera
+    val photo = remember(slot, shot, state.photos.toList()) { decode(if (slot == SHOT) shot?.jpeg else slot?.let { state.photos.getOrNull(it) }) }
     val placement = reconstruction?.placements?.get(shape.kind)
-    val anchor = if (view != null && photo != null && placement != null) PhotoAnchor(photo, view.camera, reconstruction.modelToWorld, placement) else null
+    val anchor = if (camera != null && photo != null && placement != null) PhotoAnchor(photo, camera, reconstruction.modelToWorld, placement) else null
     var netReset by remember { mutableIntStateOf(0) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("${shape.kind.title}　" + if (project.estimated) "推定 · 寸法は比率" else "指定した寸法", fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Text(dimensionText(shape), fontSize = 13.sp)
         if (reconstruction != null) Text("Macで${reconstruction.views.size}枚の輪郭を比較", fontSize = 12.sp, color = Color.Gray)
+        if (slot == SHOT && shot != null) {
+            val percent = (shot.score * 100).roundToInt()
+            if (shot.score < MIN_MATCH) {
+                Text("写真の物体と立体の輪郭が合っていません（一致度 $percent%）。物体全体が写るように撮り直してください。", fontSize = 13.sp, color = Color(0xFFC62828))
+            } else {
+                Text("撮影した写真に重ねています（輪郭の一致度 $percent%）", fontSize = 12.sp, color = Color.Gray)
+            }
+        }
         UnfoldView(
             shape, opening.value, anchor,
             mesh = reconstruction?.let { MeshModel(it.vertices, it.faces) }?.takeIf { anchor == null },
             placement = placement,
-            modifier = Modifier.fillMaxWidth().height(380.dp).background(Color(0xFFEEF1F4)),
+            modifier = Modifier.fillMaxWidth().height(if (anchor != null) 460.dp else 380.dp).background(Color(0xFFEEF1F4)),
         )
         if (reconstruction != null) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (shot != null) Choice("撮影した写真", slot == SHOT) { state.viewSlot = SHOT }
                 Choice("3D", slot == null) { state.viewSlot = null }
                 for (v in reconstruction.views.sortedBy { it.slot }) {
                     if (state.photos.getOrNull(v.slot) != null) Choice("${v.slot * 30}°" + if (v.used) "" else "※", slot == v.slot) { state.viewSlot = v.slot }
@@ -263,6 +286,11 @@ fun ResultPanel(state: ScanState, project: Project, onEdit: () -> Unit) {
                 }
             }) { Text(if (closed) "ひらく" else "とじる") }
             OutlinedButton(onClick = onEdit) { Text("形と寸法を修正") }
+        }
+        if (reconstruction?.scene != null) {
+            OutlinedButton(onClick = { state.error = null; state.page = Page.SHOT }) {
+                Text(if (shot == null) "物体を撮影して立体を重ねる" else "別の写真を撮って重ねる")
+            }
         }
         Text("展開図", fontSize = 16.sp, fontWeight = FontWeight.Bold)
         NetPreview(solid.net, netReset, Modifier.fillMaxWidth().height(300.dp))

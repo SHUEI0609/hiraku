@@ -138,3 +138,40 @@ class FiveSolidsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             tilts({"images": [None]*12, "tilt": ["x"]*12})
         self.assertIsNone(tilts({"images": [None]*12}))
+
+
+class LocateTest(unittest.TestCase):
+    """/api/v3/locate: one more photo, from between the orbit's directions and closer, gets a camera that fits it."""
+
+    def test_new_photo_gets_its_camera(self):
+        import bench_synthetic as bench
+        from server import locate_photo, silhouette
+        from reconstruction import View, outline_points
+        for name in ("box", "cylinder"):
+            tilts = []
+            verts, faces, frames, _ = bench.sweep(name, 1, tilts=tilts)
+            result = infer_orbit(frames, with_mesh="overlay", tilts=tilts)
+            azimuth, elevation = np.deg2rad(75), np.deg2rad(32)
+            photo = bench.render(verts, faces, azimuth, elevation, 1.4, np.array([0, .5, 0]), np.random.default_rng(3))
+            _, forward, _, _ = bench.camera(azimuth, elevation, 1., np.array([0, .5, 0]))
+            tilt = float(np.rad2deg(np.arcsin(-forward[1])))
+            v = locate_photo({"scene_id": result["scene_id"], "image": photo, "tilt": tilt, "heading": 85})["view"]
+            self.assertGreater(v["score"], .85, name)
+            # The chosen solid drawn with that camera spans the object in the new photo.
+            described = result["overlay"]["solids"][result["kind"]]
+            solid = from_app_format(result["kind"], described)
+            m2w = result["overlay"]["model_to_world"]
+            mask = silhouette(photo, True, True)
+            view = View(v["theta"], mask)
+            view.focal = v["focal"]
+            world = np.array(m2w["center"]) + m2w["scale"]*outline_points(result["kind"], solid, *described["y_range"])
+            du, dv, _ = view.project(v["elevation"], *world.T, v["theta"], v["scale"])
+            x, y = (v["offset"][0] + du)*mask.shape[0], (v["offset"][1] + dv)*mask.shape[0]
+            rows, cols = np.nonzero(mask.any(1))[0], np.nonzero(mask.any(0))[0]
+            misses = [y.min()-rows[0], y.max()-rows[-1], x.min()-cols[0], x.max()-cols[-1]]
+            self.assertLess(np.abs(misses).max(), .08*(rows[-1]-rows[0]), (name, misses, v))
+
+    def test_unknown_scene_is_explained(self):
+        from server import locate_photo
+        with self.assertRaisesRegex(ValueError, "もう一度スキャン"):
+            locate_photo({"scene_id": "nope", "image": ""})

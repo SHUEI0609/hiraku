@@ -3,6 +3,7 @@ import base64
 import io
 import json
 import time
+import uuid
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import cv2
@@ -13,6 +14,8 @@ from PIL import Image, UnidentifiedImageError
 from scipy import ndimage
 
 MAX_REQUEST = 8 * 1024 * 1024
+SCENES = {}  # scene id -> what /api/v3/locate needs; the latest few scans, in memory only
+KEEP_SCENES = 4
 
 
 def without_shadow(rgb, background, binary):
@@ -185,10 +188,29 @@ def infer_orbit(images, with_mesh=False, tilts=None):
         from reconstruction import reconstruct
         # The 3D shape is far more reliable than the per-photo width ratios above.
         slot_tilts = [tilts[i] for i in kept] if tilts else None
-        result["mesh"], (result["kind"], result["dimensions"]), overlay = reconstruct(angles, masks, slot_tilts)
+        result["mesh"], (result["kind"], result["dimensions"]), overlay, scene = reconstruct(angles, masks, slot_tilts)
         if with_mesh == "overlay":
             result["overlay"] = overlay
+            result["scene_id"] = uuid.uuid4().hex
+            SCENES[result["scene_id"]] = scene
+            for old in list(SCENES)[:-KEEP_SCENES]:
+                del SCENES[old]
     return result
+
+
+def locate_photo(request):
+    """/api/v3/locate: the camera of one more photo of a scanned object, so the app can stand the solid on it."""
+    from reconstruction import locate
+    scene = SCENES.get(request.get("scene_id"))
+    if scene is None:
+        raise ValueError("Macに解析結果が残っていません（Macを再起動した場合など）。もう一度スキャンして解析してください")
+    tilt, heading = request.get("tilt"), request.get("heading")
+    if tilt is not None and (not isinstance(tilt, (int, float)) or not -10 <= tilt <= 80):
+        raise ValueError("tilt は -10〜80 度の数値にしてください")
+    if heading is not None and not isinstance(heading, (int, float)):
+        raise ValueError("heading は度の数値にしてください")
+    mask = silhouette(request["image"], preserve_holes=True, full=True)
+    return {"view": locate(scene, mask, tilt, heading)}
 
 
 def tilts(request):
@@ -219,7 +241,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404, {"error": "unknown path"})
 
     def do_POST(self):
-        if self.path not in ("/infer", "/orbit", "/reconstruct", "/api/v3/reconstruct"):
+        if self.path not in ("/infer", "/orbit", "/reconstruct", "/api/v3/reconstruct", "/api/v3/locate"):
             return self.reply(404, {"error": "unknown path"})
         start = time.time()
         try:
@@ -230,10 +252,12 @@ class Handler(BaseHTTPRequestHandler):
             request = json.loads(self.rfile.read(length))
             if self.path == "/infer":
                 result = infer(request["images"])
+            elif self.path == "/api/v3/locate":
+                result = locate_photo(request)
             else:  # v3 app also gets cameras and solid placement to draw over the photos; 2.2 app keeps its format
                 mesh = {"/orbit": False, "/reconstruct": True, "/api/v3/reconstruct": "overlay"}[self.path]
                 result = infer_orbit(request["images"], with_mesh=mesh, tilts=tilts(request) if mesh == "overlay" else None)
-        except (ValueError, TypeError, KeyError, OSError, UnidentifiedImageError, Image.DecompressionBombError) as exc:
+        except (ValueError, TypeError, KeyError, AttributeError, OSError, UnidentifiedImageError, Image.DecompressionBombError) as exc:
             return self.reply(422, {"error": str(exc)})
         print(f"完了: {time.time()-start:.1f}秒", flush=True)
         self.reply(200, result)

@@ -1,6 +1,6 @@
 # 引き継ぎメモ：ひらく 3.0（ShapeScan）
 
-物体の周りを一周しながらスマホで撮影する。Macが3D復元して基本形（直方体・円柱・円すい・円すい台・三角柱）に当てはめる。アプリは撮った写真の上にその形を重ね、展開図へ開くアニメーションを見せる。
+物体の周りを一周しながらスマホで撮影する。Macが3D復元して基本形（直方体・円柱・円すい・円すい台・三角柱）に当てはめる。解析後にもう1枚物体を撮ると、Macがその写真のカメラ位置を求め、アプリが写真の物体の上に立体を重ねて展開図へ開くアニメーションを見せる。
 
 - 端末：Redmi 12 5G（Android）。サーバー：MacBook Air M5（Python）。同じWi-Fi内でHTTP通信する。
 - 元の仕様は `docs/ShapeScan_v3_spec.md`。方針は「見た目の成功より形の忠実さ」「成功を装わない」「未検証は未検証と書く」。
@@ -20,7 +20,7 @@ docs/      仕様書
 
 ```
 cd android && ./gradlew assembleDebug testDebugUnitTest   # JDK 17、Android SDK 35
-cd mac && python3 -m unittest                             # 13件、約50秒
+cd mac && python3 -m unittest                             # 15件、約60秒
 cd mac && python3 bench/kinds.py box,cylinder,cone,bottle,mug,step,square,frustum,prism 1.9,1.4,1.15
 cd mac && python3 bench/tiltbench.py
 ```
@@ -37,10 +37,10 @@ ShapeScan 2.0（`jp.shapescan.hiraku.live17`、アプリ名「ひらく」）の
 | Unfolding.kt | 展開アニメーション（面の回転と関節）。2.0から復元 |
 | Camera.kt | CameraView（Macと同じ透視投影）、ModelToWorld、Placement、Overlay.pose（写真上の配置→展開の向き） |
 | UnfoldView.kt | 写真の上に形を重ねて描く。開くにつれて写真を薄くし、カメラ視点から正面の展開図へ移す。3Dモードもある |
-| Capture.kt | 撮影画面。ゲーム回転ベクトルで向き、加速度センサーで傾きと揺れを測り、条件がそろうと自動撮影する |
+| Capture.kt | 撮影画面。ゲーム回転ベクトルで向き、加速度センサーで傾きと揺れを測り、条件がそろうと自動撮影する。`shot = true` で解析後の1枚を撮る画面になる |
 | TiltMeter.kt | 重力のローパス、傾き＝asin(g_z/\|g\|)、揺れ |
-| MacApi.kt | `/api/v3/reconstruct` の送受信（接続5秒、読み込み180秒） |
-| ScanState.kt | ViewModel（CAMERA/ANALYZING/RESULT、12枚の写真と傾き、結果） |
+| MacApi.kt | `/api/v3/reconstruct`・`/api/v3/locate` の送受信（接続5秒、読み込み180秒） |
+| ScanState.kt | ViewModel（CAMERA→ANALYZING→SHOT→RESULT、12枚の写真と傾き、結果、解析後の写真 `Shot`） |
 | MainActivity.kt | 画面全体。ヘッダーメニュー、解析中、結果、形と寸法の修正、接続先ダイアログ |
 | NetDrawing.kt / Exports.kt | 展開図の描画、PNG/JSON保存・共有（2.0と同じJSON形式） |
 
@@ -52,7 +52,8 @@ ShapeScan 2.0（`jp.shapescan.hiraku.live17`、アプリ名「ひらく」）の
 
 - `server.py`：HTTPサーバー。背景分離（grabCut、12枚並列）、影の除去、`infer_orbit`。
   - `POST /reconstruct`：旧アプリ2.2向け。形式を変えないこと。
-  - `POST /api/v3/reconstruct`：入力は `{"images": [base64 JPEG | null ×12], "tilt": [度 | null ×12]}`（tilt は省略可、−10〜80）。応答は kind、dimensions、mesh、overlay。
+  - `POST /api/v3/reconstruct`：入力は `{"images": [base64 JPEG | null ×12], "tilt": [度 | null ×12]}`（tilt は省略可、−10〜80）。応答は kind、dimensions、mesh、overlay、scene_id。
+  - `POST /api/v3/locate`：`{"scene_id", "image", "tilt", "heading"}` → `{"view": {..., "score"}}`。解析時の3D形状（`SCENES`、直近4件、メモリのみ）の輪郭が写真の輪郭に最もよく重なる向き・距離・位置を探す（`reconstruction.locate`）。
 - `reconstruction.py`：視体積交差（透視投影、焦点＝長辺×0.78、96格子）。写真ごとの角度・位置・縮尺を一個抜き交差検証のIoUで補正する。
   - 傾きがあれば、写真ごとの見下ろし角＝傾き＋写り位置の補正とし、全体の補正は±4度だけ探す。傾きがなければ0〜30度を総当たりする。
   - 形の判定：輪郭の直線度が0.82を超えたら「直線的」。直方体と三角柱を写真に重ね、三角柱が0.02以上よく重なれば三角柱。直方体に決まった後で、向きと幅・奥行きを写真との重なりで微調整する（`refine_box`）。
@@ -73,6 +74,7 @@ ShapeScan 2.0（`jp.shapescan.hiraku.live17`、アプリ名「ひらく」）の
 1. **実機（Redmi 12 5G）での動作。** カメラ、センサーの向き（画面の回転、軸の符号）、自動撮影の条件、通信。
 2. **実際の写真での精度。** しきい値（直線度0.82、半径比など）はすべて合成画像で決めた値。
 3. M5 での処理時間（クラウドの2コアLinuxでは1回の解析が2〜3秒）。
+4. 解析後の写真への重ね合わせ（`/api/v3/locate`）の実機での精度。ジャイロの向きが画面をまたいで保たれるかも未確認（Mac側は全周を探すので、ずれても破綻はしない想定）。
 
 ## 既知の弱点・次の候補
 

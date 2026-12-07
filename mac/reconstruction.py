@@ -302,7 +302,43 @@ def reconstruct(angles, masks, tilts=None, log=print):
         "solids": {name: describe(name, solid) for name, solid in solids.items()},
     }
     mesh = {"vertices": verts.round(4).tolist(), "faces": faces.tolist()}
-    return mesh, (kind, overlay["solids"][kind]["dimensions"]), overlay
+    X, Y, Z = np.meshgrid(xs, ys, xs, indexing="ij")
+    points = np.stack((X[volume], Y[volume], Z[volume]), 1)
+    # What locate() needs to find the camera of one more photo of this object.
+    scene = {"points": points[::max(1, len(points)//40000)], "phi": phi, "f": 2/step,
+             "shift": best["phi"] if measured else 0., "scale": float(np.median([v.scale for v in used]))}
+    return mesh, (kind, overlay["solids"][kind]["dimensions"]), overlay, scene
+
+
+LOCATE_PENALTY = .001  # IoU per degree from the heading: only breaks ties (a box looks alike every 180 degrees)
+
+
+def locate(scene, mask, tilt=None, heading=None):
+    """Camera of a new photo of the scanned object: where the 3D shape's outline best covers the photo's.
+
+    tilt: the phone's pitch (degrees below horizontal); heading: degrees round the object, as the orbit's slots.
+    Returns the view in the overlay's format, with score = outline IoU (below MIN_SCORE: likely wrong).
+    """
+    view = View(0., mask)
+    if tilt is not None:
+        view.phi = np.deg2rad(tilt) + np.arctan((view.box_centre[1] - .5)/view.focal) + scene["shift"]
+    phi, points, f = scene["phi"], scene["points"], scene["f"]
+    near = lambda theta: abs((theta - np.deg2rad(heading) + np.pi) % (2*np.pi) - np.pi)
+    def trial(theta, scale):
+        iou, _ = evaluate(view, points, phi, theta, scale, f)
+        return iou - (0 if heading is None else LOCATE_PENALTY*np.rad2deg(near(theta)))
+    # All round: the gyro's heading can drift or restart between the orbit and this photo.
+    thetas = np.deg2rad(np.arange(0, 360, 15))
+    scales = scene["scale"]*2.**np.linspace(-1, 1, 9)  # closer or farther than during the orbit
+    best = max(((t, s) for t in thetas for s in scales), key=lambda p: trial(*p))
+    best = max([best]+[(best[0]+d, best[1]) for d in np.deg2rad([-5, 5])], key=lambda p: trial(*p))
+    best = max([best]+[(best[0]+d, best[1]) for d in FINE_STEPS], key=lambda p: trial(*p))
+    best = max([best]+[(best[0], best[1]*s) for s in SCALES], key=lambda p: trial(*p))
+    score, offset = evaluate(view, points, phi, *best, f)
+    theta = (best[0] + np.pi) % (2*np.pi) - np.pi
+    return {"theta": round(float(theta), 5), "scale": round(float(best[1]), 5), "focal": round(float(view.focal), 5),
+            "elevation": round(float(phi if view.phi is None else view.phi), 5),
+            "offset": [round(float(o), 5) for o in offset], "score": round(float(score), 3)}
 
 
 def describe(kind, solid):
