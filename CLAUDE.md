@@ -36,12 +36,12 @@ ShapeScan 2.0（`jp.shapescan.hiraku.live17`、アプリ名「ひらく」）の
 | Geometry.kt | V2/V3、Mesh、ShapeKind（5種）、ShapeParameters、SolidGeometry（メッシュと展開図）。2.0から復元 |
 | Unfolding.kt | 展開アニメーション（面の回転と関節）。2.0から復元 |
 | Camera.kt | CameraView（Macと同じ透視投影）、ModelToWorld、Placement、Overlay.pose（写真上の配置→展開の向き） |
-| UnfoldView.kt | 写真の上に形を重ねて描く。開くにつれて写真を薄くし、カメラ視点から正面の展開図へ移す。3Dモードもある |
+| UnfoldView.kt | 写真の上に形を重ねて描く。開くにつれて写真を薄くし、カメラ視点から正面の展開図へ移す。ドラッグで立体の向きを変えられる（2.0と同じ、左右で回転・上下で傾き）。3Dモードもある |
 | Capture.kt | 撮影画面。ゲーム回転ベクトルで向き、加速度センサーで傾きと揺れを測り、条件がそろうと自動撮影する。`shot = true` で解析後の1枚を撮る画面になる |
 | TiltMeter.kt | 重力のローパス、傾き＝asin(g_z/\|g\|)、揺れ |
 | MacApi.kt | `/api/v3/reconstruct`・`/api/v3/locate` の送受信（接続5秒、読み込み180秒） |
 | ScanState.kt | ViewModel（CAMERA→ANALYZING→SHOT→RESULT、12枚の写真と傾き、結果、解析後の写真 `Shot`） |
-| MainActivity.kt | 画面全体。ヘッダーメニュー、解析中、結果、形と寸法の修正、接続先ダイアログ |
+| MainActivity.kt | 画面全体。ヘッダー（2.0と同じ ← / ひらく / ⋮）、解析中、結果（2.0と同じ配置と配色：写真＋立体、スライダー、ひらく、別角度からスキャン。その他の操作はメニュー）、形と寸法の修正、接続先ダイアログ |
 | NetDrawing.kt / Exports.kt | 展開図の描画、PNG/JSON保存・共有（2.0と同じJSON形式） |
 
 自動撮影の条件：その方向がまだ撮られていない、撮影位置±8度以内、揺れ0.35未満、傾き3〜55度。12方向（30度ごと）、6枚以上で解析できる。

@@ -1,7 +1,7 @@
 package jp.shapescan
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +41,14 @@ class PhotoAnchor(val photo: ImageBitmap, val camera: CameraView, val modelToWor
 /** The Mac's 3D shape, drawn behind the solid in the turnable view. */
 class MeshModel(val vertices: FloatArray, val faces: IntArray)
 
+private val UP = V3(0.0, 1.0, 0.0)
+
+private fun horizontal(v: V3) = V3(v.x, 0.0, v.z).let { if (it.length() < 1e-9) V3(0.0, 0.0, 1.0) else it.unit() }
+
+/** [v] turned by [angle] about the unit [axis] (right-handed, Rodrigues). */
+private fun rotate(v: V3, axis: V3, angle: Double): V3 =
+    v * cos(angle) + (axis cross v) * sin(angle) + axis * ((axis dot v) * (1 - cos(angle)))
+
 private fun smooth(t: Double) = t.coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) }
 
 /**
@@ -56,19 +64,24 @@ fun UnfoldView(
     placement: Placement?,
     modifier: Modifier = Modifier,
 ) {
-    var turn by remember { mutableStateOf(Offset.Zero) }
+    var turn by remember(anchor?.photo) { mutableStateOf(Offset.Zero) } // drag: turn the model, as in 2.0
     val toward = anchor?.let { it.modelToWorld.model(it.camera.position()) } ?: V3(0.0, 0.0, 3.0)
     val where = anchor?.placement ?: placement ?: Placement.standing(1.0)
     val pose = remember(shape, where, toward) { Overlay.pose(shape, where, toward) }
     val flatBounds = remember(pose) {
         Bounds.of(pose.unfolding.scene(1.0).panels.flatMap { it.points }.map(pose.flat))
     }
-    val description = if (anchor != null) "撮影した写真の上に重ねた3Dモデル" else if (opening > 0.99f) "開いた展開図" else "展開中の3Dモデル"
+    val description = if (anchor != null) "撮影した写真の上に重ねた3Dモデル。ドラッグで向きを変える" else if (opening > 0.99f) "開いた展開図" else "展開中の3Dモデル"
     Canvas(
         modifier
             .semantics { contentDescription = description }
             .pointerInput(anchor == null) {
-                if (anchor == null) detectTransformGestures { _, pan, _, _ -> turn += pan }
+                // Up/down stops where the tilt does (photo: +-1.05 rad at 0.008 per px; 3D: 0.45 + [-0.65, 0.95]).
+                val (low, high) = if (anchor != null) -131f to 131f else -65f to 95f
+                detectDragGestures { change, drag ->
+                    change.consume()
+                    turn = Offset(turn.x + drag.x, (turn.y + drag.y).coerceIn(low, high))
+                }
             },
     ) {
         val open = opening.toDouble()
@@ -94,8 +107,14 @@ fun UnfoldView(
                 anchor.photo, dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
                 dstSize = IntSize(w.roundToInt(), h.roundToInt()), alpha = (1f - 0.79f * opening).coerceIn(0f, 1f),
             )
+            // Dragged: the model turns about its own centre (sideways about the vertical, up/down toward the camera).
+            val centre = V3(where.centerX, (where.bottom + where.top) / 2, where.centerZ)
+            val right = UP cross horizontal(toward - centre)
+            val yaw = turn.x * 0.008
+            val pitch = (turn.y * 0.008).coerceIn(-1.05, 1.05)
             project = { m ->
-                val s = anchor.camera.project(anchor.modelToWorld.world(m))
+                val turned = centre + rotate(rotate(m - centre, UP, yaw), right, pitch)
+                val s = anchor.camera.project(anchor.modelToWorld.world(turned))
                 Offset(left + (s.x * h).toFloat(), top + (s.y * h).toFloat()) to s.depth
             }
         } else {

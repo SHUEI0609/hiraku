@@ -6,19 +6,6 @@ import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Typeface
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -102,22 +89,5 @@ object NetDrawing {
                 canvas.drawText(face.label, x(face.labelAt.x), y(face.labelAt.y) - (paint.ascent() + paint.descent()) / 2, paint)
             }
         }
-    }
-}
-
-/** The net, pinch to zoom and drag to move; a new [reset] value puts it back. */
-@Composable
-fun NetPreview(net: Net, reset: Int, modifier: Modifier = Modifier) {
-    var pose by remember(net, reset) { mutableStateOf(NetPose()) }
-    Canvas(
-        modifier
-            .semantics { contentDescription = "展開図。ピンチで拡縮、ドラッグで移動" }
-            .pointerInput(net, reset) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    pose = NetPose((pose.zoom * zoom).coerceIn(0.5f, 6f), pose.x + pan.x, pose.y + pan.y)
-                }
-            },
-    ) {
-        drawIntoCanvas { NetDrawing.paint(it.nativeCanvas, net, size.width, size.height, density, pose) }
     }
 }

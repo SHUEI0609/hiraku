@@ -13,7 +13,17 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,9 +33,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
@@ -68,14 +76,23 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private val Accent = Color(0xFF168771)
+// ひらく 2.0's colours.
+private val Ink = Color(0xFF171B1E)
+private val Quiet = Color(0xFF555F69)
+private val Silver = Color(0xFFC6D0D8)
+private val Accent = Color(0xFF168771) // a working connection
+private val Colors = lightColorScheme(
+    primary = Ink, onPrimary = Color.White, primaryContainer = Silver, onPrimaryContainer = Ink,
+    background = Color.White, onBackground = Ink, surface = Color.White, onSurface = Ink,
+    surfaceVariant = Color(0xFFEEF1F4), onSurfaceVariant = Quiet, outline = Color(0xFF787F89),
+)
 private const val MIN_MATCH = 0.6 // the Mac's own cut-off for photos that don't fit the 3D shape
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary = Accent, secondary = Color(0xFF30B698))) {
+            MaterialTheme(colorScheme = Colors) {
                 Surface(Modifier.fillMaxSize()) { ShapeScan() }
             }
         }
@@ -127,6 +144,22 @@ fun ShapeScan(state: ScanState = viewModel()) {
                     DropdownMenuItem(text = { Text("Macの接続先") }, onClick = { menu = false; hostDialog = true })
                     DropdownMenuItem(text = { Text("JSONを開く") }, onClick = { menu = false; openJson.launch(arrayOf("application/json")) })
                     if (project != null && state.page == Page.RESULT) {
+                        DropdownMenuItem(text = { Text("形と寸法を修正") }, onClick = { menu = false; editing = true })
+                        if (state.reconstruction?.scene != null) {
+                            DropdownMenuItem(text = { Text(if (state.shot == null) "物体を撮影して重ねる" else "別の写真を撮って重ねる") }, onClick = {
+                                menu = false
+                                state.error = null
+                                state.page = Page.SHOT
+                            })
+                        }
+                        if (state.reconstruction != null) {
+                            DropdownMenuItem(text = { Text(if (state.viewSlot == null) "写真に重ねる" else "写真を隠す") }, onClick = {
+                                menu = false
+                                state.viewSlot = if (state.viewSlot != null) null
+                                else if (state.shot != null) SHOT else state.reconstruction?.views?.firstOrNull { it.used }?.slot
+                            })
+                        }
+                        DropdownMenuItem(text = { Text("撮り直す") }, onClick = { menu = false; state.restart() })
                         DropdownMenuItem(text = { Text("JSONを保存") }, onClick = { menu = false; saveJson.launch("shapescan.json") })
                         DropdownMenuItem(text = { Text("展開図を保存") }, onClick = { menu = false; savePng.launch("shapescan-net.png") })
                         DropdownMenuItem(text = { Text("展開図を共有") }, onClick = {
@@ -145,7 +178,7 @@ fun ShapeScan(state: ScanState = viewModel()) {
                 Page.CAMERA -> CameraPanel(state, onSend = { if (state.host.isBlank()) hostDialog = true else state.send() })
                 Page.ANALYZING -> Analyzing(state, onHost = { hostDialog = true })
                 Page.SHOT -> CameraPanel(state, onSend = {}, shot = true)
-                Page.RESULT -> if (project != null) ResultPanel(state, project, onEdit = { editing = true })
+                Page.RESULT -> if (project != null) ResultPanel(state, project)
             }
         }
     }
@@ -168,14 +201,14 @@ fun ShapeScan(state: ScanState = viewModel()) {
 
 @Composable
 fun AppHeader(showBack: Boolean, onBack: () -> Unit, backLabel: String, actions: @Composable () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (showBack) TextButton(onClick = onBack) { Text("‹ $backLabel") }
-        Text("ひらく", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
-        Spacer(Modifier.weight(1f))
-        actions()
+    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 4.dp, vertical = 6.dp)) {
+        if (showBack) {
+            IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = backLabel)
+            }
+        }
+        Text("ひらく", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
+        Box(Modifier.align(Alignment.CenterEnd)) { actions() }
     }
 }
 
@@ -215,11 +248,12 @@ fun Analyzing(state: ScanState, onHost: () -> Unit) {
     }
 }
 
+/** ひらく 2.0's result: the solid on the photo, a slider from solid to net, and ひらく / とじる. Drag turns the model. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ResultPanel(state: ScanState, project: Project, onEdit: () -> Unit) {
+fun ResultPanel(state: ScanState, project: Project) {
     val scope = rememberCoroutineScope()
     val shape = project.shape
-    val solid = remember(shape) { SolidGeometry.build(shape) }
     val reconstruction = state.reconstruction
     val opening = remember { Animatable(state.opening) }
     LaunchedEffect(project) { opening.snapTo(state.opening) }
@@ -238,73 +272,66 @@ fun ResultPanel(state: ScanState, project: Project, onEdit: () -> Unit) {
     val photo = remember(slot, shot, state.photos.toList()) { decode(if (slot == SHOT) shot?.jpeg else slot?.let { state.photos.getOrNull(it) }) }
     val placement = reconstruction?.placements?.get(shape.kind)
     val anchor = if (camera != null && photo != null && placement != null) PhotoAnchor(photo, camera, reconstruction.modelToWorld, placement) else null
-    var netReset by remember { mutableIntStateOf(0) }
+    val poorFit = slot == SHOT && shot != null && shot.score < MIN_MATCH
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("${shape.kind.title}　" + if (project.estimated) "推定 · 寸法は比率" else "指定した寸法", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text(dimensionText(shape), fontSize = 13.sp)
-        if (reconstruction != null) Text("Macで${reconstruction.views.size}枚の輪郭を比較", fontSize = 12.sp, color = Color.Gray)
-        if (slot == SHOT && shot != null) {
-            val percent = (shot.score * 100).roundToInt()
-            if (shot.score < MIN_MATCH) {
-                Text("写真の物体と立体の輪郭が合っていません（一致度 $percent%）。物体全体が写るように撮り直してください。", fontSize = 13.sp, color = Color(0xFFC62828))
-            } else {
-                Text("撮影した写真に重ねています（輪郭の一致度 $percent%）", fontSize = 12.sp, color = Color.Gray)
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(shape.kind.title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                when {
+                    !project.estimated -> "指定した寸法"
+                    poorFit -> "大まかな推定 · 寸法は比率"
+                    else -> "推定 · 寸法は比率"
+                },
+                fontSize = 13.sp, color = Quiet,
+            )
+            if (poorFit) {
+                Text(
+                    "写真の物体と輪郭が合っていません（一致度 ${(shot!!.score * 100).roundToInt()}%）。物体全体が写るように撮り直してください。",
+                    fontSize = 12.sp, color = Color(0xFFC62828), modifier = Modifier.padding(horizontal = 24.dp),
+                )
             }
         }
         UnfoldView(
             shape, opening.value, anchor,
             mesh = reconstruction?.let { MeshModel(it.vertices, it.faces) }?.takeIf { anchor == null },
             placement = placement,
-            modifier = Modifier.fillMaxWidth().height(if (anchor != null) 460.dp else 380.dp).background(Color(0xFFEEF1F4)),
+            modifier = Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant),
         )
-        if (reconstruction != null) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (shot != null) Choice("撮影した写真", slot == SHOT) { state.viewSlot = SHOT }
-                Choice("3D", slot == null) { state.viewSlot = null }
-                for (v in reconstruction.views.sortedBy { it.slot }) {
-                    if (state.photos.getOrNull(v.slot) != null) Choice("${v.slot * 30}°" + if (v.used) "" else "※", slot == v.slot) { state.viewSlot = v.slot }
-                }
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("立体", fontSize = 13.sp)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Slider(
                 value = opening.value,
                 onValueChange = { scope.launch { opening.snapTo(it) }; state.opening = it },
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "立体を開く量" },
+                thumb = { Box(Modifier.width(58.dp).height(20.dp).background(Silver, CircleShape)) },
+                track = {
+                    Canvas(Modifier.fillMaxWidth().height(20.dp)) {
+                        val x = 3.dp.toPx()
+                        val y = size.height / 2
+                        drawLine(Ink, Offset(x, y), Offset(size.width - x, y), 1.dp.toPx())
+                        drawCircle(Ink, 2.dp.toPx(), Offset(x, y), style = Stroke(1.dp.toPx()))
+                        drawCircle(Ink, 2.dp.toPx(), Offset(size.width - x, y), style = Stroke(1.dp.toPx()))
+                    }
+                },
             )
-            Text("展開図", fontSize = 13.sp)
-        }
-        Text("立体を開く量 ${(opening.value * 100).roundToInt()}%", fontSize = 12.sp, color = Color.Gray)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val closed = opening.value < 0.5f
-            Button(onClick = {
-                scope.launch {
-                    opening.animateTo(if (closed) 1f else 0f, tween(2400))
-                    state.opening = opening.value
-                }
-            }) { Text(if (closed) "ひらく" else "とじる") }
-            OutlinedButton(onClick = onEdit) { Text("形と寸法を修正") }
-        }
-        if (reconstruction?.scene != null) {
-            OutlinedButton(onClick = { state.error = null; state.page = Page.SHOT }) {
-                Text(if (shot == null) "物体を撮影して立体を重ねる" else "別の写真を撮って重ねる")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("立体", color = Quiet, style = MaterialTheme.typography.labelMedium)
+                Text("展開図", color = Quiet, style = MaterialTheme.typography.labelMedium)
             }
-        }
-        Text("展開図", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        NetPreview(solid.net, netReset, Modifier.fillMaxWidth().height(300.dp))
-        TextButton(onClick = { netReset++ }) { Text("展開図の表示を戻す") }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { state.restart() }) { Text("撮り直す") }
-            OutlinedButton(onClick = { state.backToCamera() }) { Text("別角度からスキャン") }
+            Spacer(Modifier.height(14.dp))
+            val closed = opening.value < 0.5f
+            Button(
+                onClick = {
+                    scope.launch {
+                        opening.animateTo(if (closed) 1f else 0f, tween(2400))
+                        state.opening = opening.value
+                    }
+                },
+                modifier = Modifier.widthIn(min = 126.dp).heightIn(min = 46.dp),
+            ) { Text(if (closed) "ひらく" else "とじる") }
+            TextButton(onClick = { state.backToCamera() }) { Text("別角度からスキャン", color = Ink) }
         }
     }
-}
-
-@Composable
-private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
-    if (selected) Button(onClick = onClick) { Text(label) } else OutlinedButton(onClick = onClick) { Text(label) }
 }
 
 private fun format(v: Double) = "%.2f".format(v)
