@@ -83,11 +83,11 @@ data class Net(val faces: List<NetFace>, val folds: List<Segment> = emptyList())
 }
 
 enum class ShapeKind(val title: String, val dimensions: List<String>, val initial: List<Double>) {
-    BOX("はこ", listOf("よこ", "たかさ", "おくゆき"), listOf(2.0, 1.5, 1.0)),
-    CYLINDER("つつ", listOf("まるの おおきさ", "たかさ"), listOf(0.75, 2.0)),
-    CONE("とんがりぼうし", listOf("したの まるの おおきさ", "たかさ"), listOf(1.0, 2.0)),
-    FRUSTUM("こっぷ", listOf("うえの まるの おおきさ", "したの まるの おおきさ", "たかさ"), listOf(1.0, 0.65, 2.0)),
-    PRISM("さんかくの はこ", listOf("さんかくの へん あ", "さんかくの へん い", "さんかくの へん う", "ながさ"), listOf(1.5, 1.5, 1.5, 2.0));
+    BOX("ちょくほうたい", listOf("よこ", "たかさ", "おくゆき"), listOf(2.0, 1.5, 1.0)),
+    CYLINDER("えんちゅう", listOf("まるの おおきさ", "たかさ"), listOf(0.75, 2.0)),
+    CONE("えんすい", listOf("したの まるの おおきさ", "たかさ"), listOf(1.0, 2.0)),
+    FRUSTUM("えんすいだい", listOf("うえの まるの おおきさ", "したの まるの おおきさ", "たかさ"), listOf(1.0, 0.65, 2.0)),
+    PRISM("さんかくちゅう", listOf("さんかくの へん あ", "さんかくの へん い", "さんかくの へん う", "ながさ"), listOf(1.5, 1.5, 1.5, 2.0));
 
     /** The solid with these dimensions (in [dimensions] order), or null if they don't make one. */
     fun parameters(values: List<Double>): ShapeParameters? {
