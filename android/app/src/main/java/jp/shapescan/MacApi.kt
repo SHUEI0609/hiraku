@@ -34,19 +34,19 @@ class MacError(message: String) : Exception(message)
 /** What the user can do about each way talking to the Mac fails. */
 fun describe(e: Throwable): String = when (e) {
     is MacError -> e.message.orEmpty()
-    is SocketTimeoutException -> "Macからの応答がありません（timeout）。Macのターミナルに「受信」「完了」が出ているか確認してください。"
+    is SocketTimeoutException -> "ぱそこんから へんじが ないよ。ぱそこんが うごいているか みてね。"
     is ConnectException, is NoRouteToHostException, is UnknownHostException ->
-        "Macに接続できません。IPアドレス、スマホとMacが同じWi-Fiか、Macで start.command が動いているか確認してください。"
-    else -> e.message ?: e.javaClass.simpleName
+        "ぱそこんに つながらないよ。おなじ わいふぁいに つながっているか、ぱそこんの じゅんびが できているか みてね。"
+    else -> "うまく いかなかったよ。もういちど ためしてね。"
 }
 
 object MacApi {
     const val PORT = 8766
 
     suspend fun health(host: String): String {
-        val (code, text) = request("http://${host.trim()}:$PORT/", null)
-        if (code != 200) throw MacError("HTTP $code")
-        return runCatching { JSONObject(text).optString("status", "接続OK") }.getOrDefault("接続OK")
+        val (code, _) = request("http://${host.trim()}:$PORT/", null)
+        if (code != 200) throw MacError("ぱそこんに つながらないよ。すうじを たしかめてね。")
+        return "つながったよ" // the Mac's own status text is for adults
     }
 
     /** [photos] and [tilts] by 30-degree slot; tilt is the camera's pitch below horizontal in degrees. */
@@ -58,9 +58,10 @@ object MacApi {
             body.put("tilt", JSONArray(tilts.map { it ?: JSONObject.NULL }))
         }
         val (code, text) = request("http://${host.trim()}:$PORT/api/v3/reconstruct", body.toString())
-        if (code == 404) throw MacError("Mac側のサーバーが古いため、ShapeScan Mac 3.0 以降に更新してください。")
-        val json = runCatching { JSONObject(text) }.getOrNull() ?: throw MacError("Macの応答を読めません（HTTP $code）。")
-        if (code != 200) throw MacError(json.optString("error", "HTTP $code"))
+        if (code == 404) throw MacError("ぱそこんの ぷろぐらむが ふるいよ。おとなの ひとに あたらしく してもらってね。")
+        val json = runCatching { JSONObject(text) }.getOrNull() ?: throw MacError("ぱそこんの へんじが よめなかったよ。")
+        // The Mac's reason (kanji, for adults) stays in its mac/captures folder.
+        if (code != 200) throw MacError("うまく しらべられなかったよ。ものを まんなかに おいて、もういちど とってみてね。")
         return parse(json)
     }
 

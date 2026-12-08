@@ -19,14 +19,14 @@ class GeometryTest {
     fun nearlyEqualFrustumBecomesACylinder() {
         val solid = SolidGeometry.build(ShapeParameters.Frustum(0.5, 0.5, 1.0))
         assertTrue(solid.parameters is ShapeParameters.Cylinder)
-        assertEquals(listOf("側面", "上面", "底面"), solid.net.faces.map { it.label })
+        assertEquals(listOf("まわり", "うえ", "した"), solid.net.faces.map { it.label })
     }
 
     @Test
     fun netsHaveTheirFaces() {
-        assertEquals(listOf("前", "右", "後", "左", "上", "下"), SolidGeometry.build(ShapeParameters.Box(2.0, 1.5, 1.0)).net.faces.map { it.label })
-        assertEquals(listOf("側面 a", "側面 b", "側面 c", "三角面 1", "三角面 2"), SolidGeometry.build(ShapeParameters.Prism(1.5, 1.5, 1.5, 2.0)).net.faces.map { it.label })
-        assertEquals(listOf("側面", "上面", "底面"), SolidGeometry.build(ShapeParameters.Frustum(1.0, 0.65, 2.0)).net.faces.map { it.label })
+        assertEquals(listOf("まえ", "みぎ", "うしろ", "ひだり", "うえ", "した"), SolidGeometry.build(ShapeParameters.Box(2.0, 1.5, 1.0)).net.faces.map { it.label })
+        assertEquals(listOf("よこ あ", "よこ い", "よこ う", "さんかく 1", "さんかく 2"), SolidGeometry.build(ShapeParameters.Prism(1.5, 1.5, 1.5, 2.0)).net.faces.map { it.label })
+        assertEquals(listOf("まわり", "うえ", "した"), SolidGeometry.build(ShapeParameters.Frustum(1.0, 0.65, 2.0)).net.faces.map { it.label })
     }
 
     @Test

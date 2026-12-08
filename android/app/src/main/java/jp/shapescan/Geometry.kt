@@ -83,11 +83,11 @@ data class Net(val faces: List<NetFace>, val folds: List<Segment> = emptyList())
 }
 
 enum class ShapeKind(val title: String, val dimensions: List<String>, val initial: List<Double>) {
-    BOX("直方体", listOf("幅", "高さ", "奥行き"), listOf(2.0, 1.5, 1.0)),
-    CYLINDER("円柱", listOf("半径", "高さ"), listOf(0.75, 2.0)),
-    CONE("円すい", listOf("底面半径", "高さ"), listOf(1.0, 2.0)),
-    FRUSTUM("円すい台", listOf("上面半径", "底面半径", "高さ"), listOf(1.0, 0.65, 2.0)),
-    PRISM("三角柱", listOf("断面の辺 a", "断面の辺 b", "断面の辺 c", "柱の長さ"), listOf(1.5, 1.5, 1.5, 2.0));
+    BOX("はこ", listOf("よこ", "たかさ", "おくゆき"), listOf(2.0, 1.5, 1.0)),
+    CYLINDER("つつ", listOf("まるの おおきさ", "たかさ"), listOf(0.75, 2.0)),
+    CONE("とんがりぼうし", listOf("したの まるの おおきさ", "たかさ"), listOf(1.0, 2.0)),
+    FRUSTUM("こっぷ", listOf("うえの まるの おおきさ", "したの まるの おおきさ", "たかさ"), listOf(1.0, 0.65, 2.0)),
+    PRISM("さんかくの はこ", listOf("さんかくの へん あ", "さんかくの へん い", "さんかくの へん う", "ながさ"), listOf(1.5, 1.5, 1.5, 2.0));
 
     /** The solid with these dimensions (in [dimensions] order), or null if they don't make one. */
     fun parameters(values: List<Double>): ShapeParameters? {
@@ -264,8 +264,8 @@ object SolidGeometry {
         val rear = w + d
         val last = rear + w
         val faces = listOf(
-            rect("前", 0.0, 0.0, w, h), rect("右", w, 0.0, d, h), rect("後", rear, 0.0, w, h),
-            rect("左", last, 0.0, d, h), rect("上", w, -w, d, w), rect("下", w, h, d, w),
+            rect("まえ", 0.0, 0.0, w, h), rect("みぎ", w, 0.0, d, h), rect("うしろ", rear, 0.0, w, h),
+            rect("ひだり", last, 0.0, d, h), rect("うえ", w, -w, d, w), rect("した", w, h, d, w),
         )
         val folds = listOf(w, rear, last).map { Segment(V2(it, 0.0), V2(it, h)) } +
             listOf(Segment(V2(w, 0.0), V2(rear, 0.0)), Segment(V2(w, h), V2(rear, h)))
@@ -280,9 +280,9 @@ object SolidGeometry {
         val tip = apex(p)
         return Net(
             listOf(
-                rect("側面 a", 0.0, 0.0, a, length), rect("側面 b", a, 0.0, b, length), rect("側面 c", a + b, 0.0, c, length),
-                Polygon("三角面 1", listOf(V2(0.0, 0.0), V2(a, 0.0), V2(tip.x, -tip.y))),
-                Polygon("三角面 2", listOf(V2(0.0, length), V2(a, length), V2(tip.x, tip.y + length))),
+                rect("よこ あ", 0.0, 0.0, a, length), rect("よこ い", a, 0.0, b, length), rect("よこ う", a + b, 0.0, c, length),
+                Polygon("さんかく 1", listOf(V2(0.0, 0.0), V2(a, 0.0), V2(tip.x, -tip.y))),
+                Polygon("さんかく 2", listOf(V2(0.0, length), V2(a, length), V2(tip.x, tip.y + length))),
             ),
             listOf(
                 Segment(V2(a, 0.0), V2(a, length)), Segment(V2(a + b, 0.0), V2(a + b, length)),
@@ -295,12 +295,12 @@ object SolidGeometry {
         val r = p.radius
         val h = p.height
         val halfWidth = r * PI
-        return Net(listOf(rect("側面", 0.0, 0.0, 2 * halfWidth, h), CircleFace("上面", V2(halfWidth, -r), r), CircleFace("底面", V2(halfWidth, h + r), r)))
+        return Net(listOf(rect("まわり", 0.0, 0.0, 2 * halfWidth, h), CircleFace("うえ", V2(halfWidth, -r), r), CircleFace("した", V2(halfWidth, h + r), r)))
     }
 
     private fun coneNet(p: ShapeParameters.Cone): Net {
         val s = hypot(p.height, p.radius)
-        return Net(listOf(Sector("側面", 0.0, s, p.radius * 2 * PI / s), CircleFace(if (p.pointAtTop) "底面" else "上面", V2(p.radius, 0.0), p.radius)))
+        return Net(listOf(Sector("まわり", 0.0, s, p.radius * 2 * PI / s), CircleFace(if (p.pointAtTop) "した" else "うえ", V2(p.radius, 0.0), p.radius)))
     }
 
     private fun frustumNet(p: ShapeParameters.Frustum): Net {
@@ -308,9 +308,9 @@ object SolidGeometry {
         val smaller = min(p.topRadius, p.bottomRadius)
         val delta = larger - smaller
         val slant = hypot(p.height, delta)
-        val sector = Sector("側面", slant * smaller / delta, slant * larger / delta, 2 * PI * delta / slant)
-        val outer = if (p.topRadius > p.bottomRadius) "上面" else "底面"
-        val inner = if (p.topRadius > p.bottomRadius) "底面" else "上面"
+        val sector = Sector("まわり", slant * smaller / delta, slant * larger / delta, 2 * PI * delta / slant)
+        val outer = if (p.topRadius > p.bottomRadius) "うえ" else "した"
+        val inner = if (p.topRadius > p.bottomRadius) "した" else "うえ"
         return Net(listOf(
             sector, CircleFace(outer, V2(larger, 0.0), larger),
             CircleFace(inner, V2(sector.bounds.left - smaller - 0.15 * larger, 0.0), smaller),

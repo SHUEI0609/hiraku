@@ -71,7 +71,7 @@ fun UnfoldView(
     val flatBounds = remember(pose) {
         Bounds.of(pose.unfolding.scene(1.0).panels.flatMap { it.points }.map(pose.flat))
     }
-    val description = if (anchor != null) "撮影した写真の上に重ねた3Dモデル。ドラッグで向きを変える" else if (opening > 0.99f) "開いた展開図" else "展開中の3Dモデル"
+    val description = if (anchor != null) "しゃしんに かさねた かたち。ゆびで うごかすと むきが かわるよ" else if (opening > 0.99f) "ひらいた てんかいず" else "ひらいている かたち"
     Canvas(
         modifier
             .semantics { contentDescription = description }

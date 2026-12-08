@@ -99,8 +99,8 @@ fun CameraPanel(state: ScanState, onSend: () -> Unit, modifier: Modifier = Modif
     LaunchedEffect(Unit) { if (!granted) ask.launch(Manifest.permission.CAMERA) }
     if (!granted) {
         Column(modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
-            Text("撮影にはカメラの許可が必要です", fontSize = 18.sp)
-            Button(onClick = { ask.launch(Manifest.permission.CAMERA) }, modifier = Modifier.padding(top = 16.dp)) { Text("カメラを許可") }
+            Text("しゃしんを とるには かめらを つかうよ", fontSize = 18.sp)
+            Button(onClick = { ask.launch(Manifest.permission.CAMERA) }, modifier = Modifier.padding(top = 16.dp)) { Text("かめらを つかう") }
         }
         return
     }
@@ -140,7 +140,7 @@ fun CameraPanel(state: ScanState, onSend: () -> Unit, modifier: Modifier = Modif
             camera = runCatching {
                 provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture)
             }.getOrNull()
-            if (camera == null) message = "カメラを起動できませんでした。他のカメラアプリを閉じて再試行してください。"
+            if (camera == null) message = "かめらが うごかなかったよ。ほかの かめらの あぷりを とじて、もういちど ためしてね。"
         }, main)
         onDispose { if (future.isDone) future.get().unbindAll() }
     }
@@ -180,7 +180,7 @@ fun CameraPanel(state: ScanState, onSend: () -> Unit, modifier: Modifier = Modif
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
         }
         if (rotationSensor != null) sensors.registerListener(listener, rotationSensor, SensorManager.SENSOR_DELAY_GAME)
-        else message = "回転センサーがありません。「この向きで撮る」で撮影してください。"
+        else message = "むきが わからないよ。「この むきで とる」で とってね。"
         if (accelerometer != null) sensors.registerListener(listener, accelerometer, SensorManager.SENSOR_DELAY_GAME)
         onDispose { sensors.unregisterListener(listener) }
     }
@@ -194,14 +194,14 @@ fun CameraPanel(state: ScanState, onSend: () -> Unit, modifier: Modifier = Modif
                 val jpeg = runCatching { encodePhoto(image.toBitmap(), image.imageInfo.rotationDegrees) }.getOrNull()
                 image.close()
                 main.execute {
-                    if (jpeg != null) state.take(slot, jpeg, tiltAtShutter) else message = "写真を保存できませんでした。"
+                    if (jpeg != null) state.take(slot, jpeg, tiltAtShutter) else message = "しゃしんが とれなかったよ。もういちど とってね。"
                     busy = false
                 }
             }
 
             override fun onError(exception: ImageCaptureException) {
                 main.execute {
-                    message = "撮影できませんでした: ${exception.message}"
+                    message = "しゃしんが とれなかったよ。もういちど とってね。"
                     busy = false
                 }
             }
@@ -215,15 +215,15 @@ fun CameraPanel(state: ScanState, onSend: () -> Unit, modifier: Modifier = Modif
     val tiltOk = tilt in MIN_TILT..MAX_TILT
     val hint = when {
         turntable -> when {
-            tilt < MIN_TILT -> "カメラを少し下に向けて、物体を見下ろしてください"
-            tilt > MAX_TILT -> "真上からではなく、斜め上から撮ってください"
-            else -> "スマホは動かさず、手を物体から離してから撮ってください"
+            tilt < MIN_TILT -> "すまほを すこし したに むけてね"
+            tilt > MAX_TILT -> "まうえ じゃなくて、ななめ うえから とってね"
+            else -> "すまほは うごかさないでね。てを はなしてから とってね"
         }
         heading == null -> null
-        tilt < MIN_TILT -> "カメラを少し下に向けて、物体を見下ろしてください"
-        tilt > MAX_TILT -> "真上からではなく、斜め上から撮ってください"
-        !still -> "スマホを止めると撮影します"
-        current != null && state.photos[current] != null -> "次の方向へゆっくり回ってください"
+        tilt < MIN_TILT -> "すまほを すこし したに むけてね"
+        tilt > MAX_TILT -> "まうえ じゃなくて、ななめ うえから とってね"
+        !still -> "すまほを とめると しゃしんを とるよ"
+        current != null && state.photos[current] != null -> "つぎの ところへ ゆっくり あるいてね"
         else -> null
     }
     // Walking round: take each empty direction as the phone passes it, held still at a usable tilt.
@@ -243,18 +243,18 @@ fun CameraPanel(state: ScanState, onSend: () -> Unit, modifier: Modifier = Modif
         ) {
             if (state.count == 0) {
                 Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for ((label, value) in listOf("周りを歩く" to false, "物体を回す" to true)) {
+                    for ((label, value) in listOf("まわりを あるく" to false, "ものを まわす" to true)) {
                         if (turntable == value) Button(onClick = {}) { Text(label) }
                         else OutlinedButton(onClick = { state.turntable = value }) { Text(label, color = Color.White) }
                     }
                 }
             }
             Text(
-                if (turntable) "物体を上から見て左回り（反時計回り）に約30°ずつ回し、そのたびに撮ってください"
-                else "物体を枠に入れたまま、ゆっくり周りを一周してください",
+                if (turntable) "ものを うえから みて ひだりまわりに すこしずつ まわして、そのたびに とってね"
+                else "ものを わくに いれたまま、ゆっくり まわりを ひとまわり してね",
                 color = Color.White, fontSize = 15.sp,
             )
-            Text("撮影済み ${state.count} / $SLOTS 方向　・　傾き ${tilt.roundToInt()}°", color = Color.White, fontSize = 15.sp)
+            Text("とった しゃしん ${state.count} / $SLOTS", color = Color.White, fontSize = 15.sp)
             (message ?: hint)?.let { Text(it, color = Color(0xFFFFDA43), fontSize = 13.sp) }
         }
         Column(
@@ -263,24 +263,24 @@ fun CameraPanel(state: ScanState, onSend: () -> Unit, modifier: Modifier = Modif
         ) {
             OrbitRing(state, if (turntable) current?.let { it * SLOT_DEGREES } else heading, Modifier.size(120.dp))
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { torch = !torch }) { Text(if (torch) "ライト ON" else "ライト OFF", color = Color.White) }
+                OutlinedButton(onClick = { torch = !torch }) { Text(if (torch) "あかりを けす" else "あかりを つける", color = Color.White) }
                 Button(onClick = { capture(current ?: state.photos.indexOfFirst { it == null }.coerceAtLeast(0)) }, enabled = !busy && !(turntable && current == null)) {
                     Text(
                         when {
-                            busy -> "撮影中"
-                            turntable && current != null -> "撮る（${(current * SLOT_DEGREES).roundToInt()}°）"
-                            turntable -> "12方向撮影済み"
-                            else -> "この向きで撮る"
+                            busy -> "とっているよ"
+                            turntable && current != null -> "とる"
+                            turntable -> "ぜんぶ とれたよ"
+                            else -> "この むきで とる"
                         },
                     )
                 }
             }
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { state.restart() }) { Text("最初から", color = Color.White) }
-                Button(onClick = onSend, enabled = state.count >= MIN_PHOTOS) { Text("Macで解析") }
+                OutlinedButton(onClick = { state.restart() }) { Text("はじめから", color = Color.White) }
+                Button(onClick = onSend, enabled = state.count >= MIN_PHOTOS) { Text("かたちを しらべる") }
             }
             if (state.count < MIN_PHOTOS) {
-                Text("あと ${MIN_PHOTOS - state.count} 方向以上撮ると解析できます", color = Color.White, fontSize = 12.sp)
+                Text("あと ${MIN_PHOTOS - state.count}まい とると しらべられるよ", color = Color.White, fontSize = 12.sp)
             }
         }
     }

@@ -112,19 +112,19 @@ fun ShapeScan(state: ScanState = viewModel()) {
 
     val openJson = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) runCatching { Exports.load(context.contentResolver, uri) }
-            .onSuccess { state.open(it) }.onFailure { notice = "JSONを開けませんでした。" }
+            .onSuccess { state.open(it) }.onFailure { notice = "ふぁいるを ひらけなかったよ。" }
     }
     val saveJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         val p = state.project
         if (uri != null && p != null) runCatching {
             requireNotNull(context.contentResolver.openOutputStream(uri)).use { it.write(Exports.json(p).toByteArray()) }
-        }.onFailure { notice = "JSONを保存できませんでした。" }
+        }.onFailure { notice = "ふぁいるに のこせなかったよ。" }
     }
     val savePng = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
         val p = state.project
         if (uri != null && p != null) runCatching {
             requireNotNull(context.contentResolver.openOutputStream(uri)).use { Exports.png(SolidGeometry.build(p.shape).net, it) }
-        }.onFailure { notice = "PNGを保存できませんでした。" }
+        }.onFailure { notice = "てんかいずを のこせなかったよ。" }
     }
 
     // From the photo for the solid, back means the result (the orbit's photos are kept either way).
@@ -135,33 +135,33 @@ fun ShapeScan(state: ScanState = viewModel()) {
         AppHeader(
             showBack = state.page != Page.CAMERA,
             onBack = back,
-            backLabel = "撮影に戻る",
+            backLabel = "もどる",
         ) {
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "その他") }
+                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "めにゅー") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Macの接続先") }, onClick = { menu = false; hostDialog = true })
-                    DropdownMenuItem(text = { Text("JSONを開く") }, onClick = { menu = false; openJson.launch(arrayOf("application/json")) })
+                    DropdownMenuItem(text = { Text("ぱそこんと つなぐ") }, onClick = { menu = false; hostDialog = true })
+                    DropdownMenuItem(text = { Text("ふぁいるを ひらく") }, onClick = { menu = false; openJson.launch(arrayOf("application/json")) })
                     if (project != null && state.page == Page.RESULT) {
-                        DropdownMenuItem(text = { Text("形と寸法を修正") }, onClick = { menu = false; editing = true })
+                        DropdownMenuItem(text = { Text("かたちを なおす") }, onClick = { menu = false; editing = true })
                         if (state.reconstruction != null) {
-                            DropdownMenuItem(text = { Text(if (state.viewSlot == null) "写真に重ねる" else "写真を隠す") }, onClick = {
+                            DropdownMenuItem(text = { Text(if (state.viewSlot == null) "しゃしんに かさねる" else "しゃしんを けす") }, onClick = {
                                 menu = false
                                 state.viewSlot = if (state.viewSlot != null) null
                                 else state.reconstruction?.views?.firstOrNull { it.used && it.slot == 0 }?.slot
                                     ?: state.reconstruction?.views?.firstOrNull { it.used }?.slot
                             })
                         }
-                        DropdownMenuItem(text = { Text("撮り直す") }, onClick = { menu = false; state.restart() })
-                        DropdownMenuItem(text = { Text("JSONを保存") }, onClick = { menu = false; saveJson.launch("shapescan.json") })
-                        DropdownMenuItem(text = { Text("展開図を保存") }, onClick = { menu = false; savePng.launch("shapescan-net.png") })
-                        DropdownMenuItem(text = { Text("展開図を共有") }, onClick = {
+                        DropdownMenuItem(text = { Text("とりなおす") }, onClick = { menu = false; state.restart() })
+                        DropdownMenuItem(text = { Text("ふぁいるに のこす") }, onClick = { menu = false; saveJson.launch("shapescan.json") })
+                        DropdownMenuItem(text = { Text("てんかいずを のこす") }, onClick = { menu = false; savePng.launch("shapescan-net.png") })
+                        DropdownMenuItem(text = { Text("てんかいずを おくる") }, onClick = {
                             menu = false
                             runCatching { Exports.sharePng(context, SolidGeometry.build(project.shape).net) }
-                                .onSuccess { context.startActivity(Intent.createChooser(it, "展開図を共有")) }
-                                .onFailure { notice = "共有用のPNGを作成できませんでした。" }
+                                .onSuccess { context.startActivity(Intent.createChooser(it, "てんかいずを おくる")) }
+                                .onFailure { notice = "てんかいずを おくれなかったよ。" }
                         })
-                        DropdownMenuItem(text = { Text("推定の詳細") }, onClick = { menu = false; details = true })
+                        DropdownMenuItem(text = { Text("くわしく みる") }, onClick = { menu = false; details = true })
                     }
                 }
             }
@@ -187,7 +187,7 @@ fun ShapeScan(state: ScanState = viewModel()) {
     }
     if (details) DetailsDialog(state) { details = false }
     notice?.let {
-        AlertDialog(onDismissRequest = { notice = null }, confirmButton = { TextButton(onClick = { notice = null }) { Text("閉じる") } }, text = { Text(it) })
+        AlertDialog(onDismissRequest = { notice = null }, confirmButton = { TextButton(onClick = { notice = null }) { Text("とじる") } }, text = { Text(it) })
     }
 }
 
@@ -219,7 +219,7 @@ fun Analyzing(state: ScanState, onHost: () -> Unit) {
         }
     }
     Box(Modifier.fillMaxSize()) {
-        photo?.let { Image(it, "撮影した写真", Modifier.fillMaxSize(), contentScale = ContentScale.Fit, alpha = 0.25f) }
+        photo?.let { Image(it, "とった しゃしん", Modifier.fillMaxSize(), contentScale = ContentScale.Fit, alpha = 0.25f) }
         Column(
             Modifier.fillMaxSize().padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
@@ -227,14 +227,14 @@ fun Analyzing(state: ScanState, onHost: () -> Unit) {
         ) {
             if (error == null) {
                 CircularProgressIndicator()
-                Text("立体を推定中… ${seconds}秒", fontSize = 18.sp)
-                Text("Macで${state.count}方向の写真から形を復元しています", fontSize = 13.sp)
-                OutlinedButton(onClick = { state.backToCamera() }) { Text("中止") }
+                Text("かたちを しらべているよ… ${seconds}びょう", fontSize = 18.sp)
+                Text("ぱそこんが ${state.count}まいの しゃしんから かたちを つくっているよ", fontSize = 13.sp)
+                OutlinedButton(onClick = { state.backToCamera() }) { Text("やめる") }
             } else {
                 Text(error, color = Color(0xFFC62828))
-                Button(onClick = { state.send() }) { Text("同じデータで再送") }
-                OutlinedButton(onClick = onHost) { Text("接続先を変更") }
-                OutlinedButton(onClick = { state.restart() }) { Text("撮り直す") }
+                Button(onClick = { state.send() }) { Text("もういちど おくる") }
+                OutlinedButton(onClick = onHost) { Text("ぱそこんと つなぐ") }
+                OutlinedButton(onClick = { state.restart() }) { Text("とりなおす") }
             }
         }
     }
@@ -270,15 +270,15 @@ fun ResultPanel(state: ScanState, project: Project) {
             Text(shape.kind.title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Text(
                 when {
-                    !project.estimated -> "指定した寸法"
-                    rough -> "大まかな推定 · 寸法は比率"
-                    else -> "推定 · 寸法は比率"
+                    !project.estimated -> "じぶんで きめた かたち"
+                    rough -> "だいたいの かたち"
+                    else -> "しらべた かたち"
                 },
                 fontSize = 13.sp, color = Quiet,
             )
             if (rough) {
                 Text(
-                    "写真ごとの輪郭が一部食い違っていました。形がずれていたら、物体を中央に保って撮り直してください。",
+                    "かたちが すこし ずれているかも。ずれていたら、ものを まんなかに おいて もういちど とってね。",
                     fontSize = 12.sp, color = Color(0xFFC62828), modifier = Modifier.padding(horizontal = 24.dp),
                 )
             }
@@ -293,7 +293,7 @@ fun ResultPanel(state: ScanState, project: Project) {
             Slider(
                 value = opening.value,
                 onValueChange = { scope.launch { opening.snapTo(it) }; state.opening = it },
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "立体を開く量" },
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "ひらく りょう" },
                 thumb = { Box(Modifier.width(58.dp).height(20.dp).background(Silver, CircleShape)) },
                 track = {
                     Canvas(Modifier.fillMaxWidth().height(20.dp)) {
@@ -306,8 +306,8 @@ fun ResultPanel(state: ScanState, project: Project) {
                 },
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("立体", color = Quiet, style = MaterialTheme.typography.labelMedium)
-                Text("展開図", color = Quiet, style = MaterialTheme.typography.labelMedium)
+                Text("りったい", color = Quiet, style = MaterialTheme.typography.labelMedium)
+                Text("てんかいず", color = Quiet, style = MaterialTheme.typography.labelMedium)
             }
             Spacer(Modifier.height(14.dp))
             val closed = opening.value < 0.5f
@@ -320,7 +320,7 @@ fun ResultPanel(state: ScanState, project: Project) {
                 },
                 modifier = Modifier.widthIn(min = 126.dp).heightIn(min = 46.dp),
             ) { Text(if (closed) "ひらく" else "とじる") }
-            TextButton(onClick = { state.backToCamera() }) { Text("別角度からスキャン", color = Ink) }
+            TextButton(onClick = { state.backToCamera() }) { Text("べつの むきから とる", color = Ink) }
         }
     }
 }
@@ -338,11 +338,11 @@ private fun ShapeEditor(project: Project, onDismiss: () -> Unit, onApply: (Shape
     var problem by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("形と寸法を修正") },
+        title = { Text("かたちを なおす") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box {
-                    OutlinedButton(onClick = { choosing = true }) { Text("形を選ぶ: ${kind.title}") }
+                    OutlinedButton(onClick = { choosing = true }) { Text("かたち: ${kind.title}") }
                     DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
                         for (k in ShapeKind.entries) {
                             DropdownMenuItem(text = { Text(k.title) }, onClick = {
@@ -359,7 +359,7 @@ private fun ShapeEditor(project: Project, onDismiss: () -> Unit, onApply: (Shape
                     OutlinedTextField(
                         value = texts.value.getOrElse(i) { "" },
                         onValueChange = { v -> texts.value = texts.value.toMutableList().also { it[i] = v } },
-                        label = { Text("$name（比率）") },
+                        label = { Text("$name") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     )
@@ -371,10 +371,10 @@ private fun ShapeEditor(project: Project, onDismiss: () -> Unit, onApply: (Shape
             TextButton(onClick = {
                 val values = texts.value.map { it.trim().toDoubleOrNull() ?: Double.NaN }
                 val shape = kind.parameters(values)
-                if (shape == null) problem = "寸法か三角形の辺の長さを確認してください。" else onApply(shape)
-            }) { Text("反映") }
+                if (shape == null) problem = "おおきさの かずを たしかめてね。" else onApply(shape)
+            }) { Text("これに する") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("閉じる") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("とじる") } },
     )
 }
 
@@ -386,17 +386,17 @@ private fun HostDialog(saved: String, onDismiss: () -> Unit, onSave: (String) ->
     var ok by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Macの接続先") },
+        title = { Text("ぱそこんと つなぐ") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Macで start.command を起動し、表示された IPv4 アドレスを入力してください。", fontSize = 13.sp)
+                Text("ぱそこんで start.command を うごかして、でてきた すうじを いれてね。", fontSize = 13.sp)
                 OutlinedTextField(
                     value = host, onValueChange = { host = it; ok = false; status = null },
-                    label = { Text("Macに表示されたIPv4アドレス") }, singleLine = true,
+                    label = { Text("ぱそこんの すうじ（れい 192.168.1.23）") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 )
                 OutlinedButton(onClick = {
-                    status = "接続中…"
+                    status = "つないでいるよ…"
                     scope.launch {
                         status = try {
                             MacApi.health(host).also { ok = true }
@@ -407,12 +407,12 @@ private fun HostDialog(saved: String, onDismiss: () -> Unit, onSave: (String) ->
                             describe(e)
                         }
                     }
-                }, enabled = host.isNotBlank()) { Text("接続テスト") }
+                }, enabled = host.isNotBlank()) { Text("つながるか ためす") }
                 status?.let { Text(it, color = if (ok) Accent else Color(0xFFC62828), fontSize = 13.sp) }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(host.trim()) }, enabled = host.isNotBlank()) { Text("保存") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("閉じる") } },
+        confirmButton = { TextButton(onClick = { onSave(host.trim()) }, enabled = host.isNotBlank()) { Text("これに する") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("とじる") } },
     )
 }
 
@@ -422,19 +422,19 @@ private fun DetailsDialog(state: ScanState, onDismiss: () -> Unit) {
     val tilts = state.tilts.filterNotNull()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("推定の詳細") },
+        title = { Text("くわしく みる") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (r == null) {
-                    Text("ファイルから開いた形です。", fontSize = 13.sp)
+                    Text("ふぁいるから ひらいた かたち だよ。", fontSize = 13.sp)
                 } else {
-                    Text("推定: ${r.kind.title}（使った写真 ${r.views.count { it.used }} / ${r.views.size} 枚）", fontSize = 13.sp)
-                    if (tilts.isNotEmpty()) Text("スマホの傾き ${tilts.min().roundToInt()}〜${tilts.max().roundToInt()}°（加速度センサー）", fontSize = 13.sp)
-                    Text("ほかの候補（高さを1とした比）", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("しらべた かたち: ${r.kind.title}（つかった しゃしん ${r.views.count { it.used }} / ${r.views.size}まい）", fontSize = 13.sp)
+                    if (tilts.isNotEmpty()) Text("すまほの かたむき ${tilts.min().roundToInt()}〜${tilts.max().roundToInt()}°", fontSize = 13.sp)
+                    Text("ほかの かたちの こうほ", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     for ((kind, shape) in r.shapes) Text("${kind.title}: ${dimensionText(shape)}", fontSize = 12.sp)
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("閉じる") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("とじる") } },
     )
 }
