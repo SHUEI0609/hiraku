@@ -23,6 +23,9 @@ class ScanState : ViewModel() {
     /** Photo and camera tilt (degrees below horizontal) per 30-degree slot around the object. */
     val photos = mutableStateListOf<ByteArray?>().apply { repeat(SLOTS) { add(null) } }
     val tilts = mutableStateListOf<Double?>().apply { repeat(SLOTS) { add(null) } }
+
+    /** The phone stays put and the object is turned by hand, 30 degrees a photo, instead of walking round it. */
+    var turntable by mutableStateOf(false)
     var startHeading: Double? = null
     val count get() = photos.count { it != null }
 

@@ -208,9 +208,17 @@ fun CameraPanel(state: ScanState, onSend: () -> Unit, modifier: Modifier = Modif
         })
     }
 
-    val current = heading?.let { (it / SLOT_DEGREES).roundToInt() % SLOTS }
+    val turntable = state.turntable
+    // Turning the object: photos fill the slots in order, each one 30 degrees further round.
+    val current = if (turntable) state.photos.indexOfFirst { it == null }.takeIf { it >= 0 }
+    else heading?.let { (it / SLOT_DEGREES).roundToInt() % SLOTS }
     val tiltOk = tilt in MIN_TILT..MAX_TILT
     val hint = when {
+        turntable -> when {
+            tilt < MIN_TILT -> "カメラを少し下に向けて、物体を見下ろしてください"
+            tilt > MAX_TILT -> "真上からではなく、斜め上から撮ってください"
+            else -> "スマホは動かさず、手を物体から離してから撮ってください"
+        }
         heading == null -> null
         tilt < MIN_TILT -> "カメラを少し下に向けて、物体を見下ろしてください"
         tilt > MAX_TILT -> "真上からではなく、斜め上から撮ってください"
@@ -220,6 +228,7 @@ fun CameraPanel(state: ScanState, onSend: () -> Unit, modifier: Modifier = Modif
     }
     // Walking round: take each empty direction as the phone passes it, held still at a usable tilt.
     LaunchedEffect(heading, busy, still, tiltOk) {
+        if (turntable) return@LaunchedEffect // nothing tells the phone the object has turned: the user shoots
         val h = heading ?: return@LaunchedEffect
         val slot = current ?: return@LaunchedEffect
         if (!busy && still && tiltOk && state.photos[slot] == null && angleBetween(h, slot * SLOT_DEGREES) < CAPTURE_WINDOW) capture(slot)
@@ -232,7 +241,19 @@ fun CameraPanel(state: ScanState, onSend: () -> Unit, modifier: Modifier = Modif
             Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)).padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("物体を枠に入れたまま、ゆっくり周りを一周してください", color = Color.White, fontSize = 15.sp)
+            if (state.count == 0) {
+                Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((label, value) in listOf("周りを歩く" to false, "物体を回す" to true)) {
+                        if (turntable == value) Button(onClick = {}) { Text(label) }
+                        else OutlinedButton(onClick = { state.turntable = value }) { Text(label, color = Color.White) }
+                    }
+                }
+            }
+            Text(
+                if (turntable) "物体を上から見て左回り（反時計回り）に約30°ずつ回し、そのたびに撮ってください"
+                else "物体を枠に入れたまま、ゆっくり周りを一周してください",
+                color = Color.White, fontSize = 15.sp,
+            )
             Text("撮影済み ${state.count} / $SLOTS 方向　・　傾き ${tilt.roundToInt()}°", color = Color.White, fontSize = 15.sp)
             (message ?: hint)?.let { Text(it, color = Color(0xFFFFDA43), fontSize = 13.sp) }
         }
@@ -240,11 +261,18 @@ fun CameraPanel(state: ScanState, onSend: () -> Unit, modifier: Modifier = Modif
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)).padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            OrbitRing(state, heading, Modifier.size(120.dp))
+            OrbitRing(state, if (turntable) current?.let { it * SLOT_DEGREES } else heading, Modifier.size(120.dp))
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { torch = !torch }) { Text(if (torch) "ライト ON" else "ライト OFF", color = Color.White) }
-                Button(onClick = { capture(current ?: state.photos.indexOfFirst { it == null }.coerceAtLeast(0)) }, enabled = !busy) {
-                    Text(if (busy) "撮影中" else "この向きで撮る")
+                Button(onClick = { capture(current ?: state.photos.indexOfFirst { it == null }.coerceAtLeast(0)) }, enabled = !busy && !(turntable && current == null)) {
+                    Text(
+                        when {
+                            busy -> "撮影中"
+                            turntable && current != null -> "撮る（${(current * SLOT_DEGREES).roundToInt()}°）"
+                            turntable -> "12方向撮影済み"
+                            else -> "この向きで撮る"
+                        },
+                    )
                 }
             }
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
