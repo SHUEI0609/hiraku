@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -90,12 +89,8 @@ private fun angleBetween(a: Double, b: Double): Double {
     return if (d > 180) 360 - d else d
 }
 
-/**
- * The camera. Orbit mode: round the object, a photo per direction. [shot] mode, after the analysis: one photo of
- * the object, on which the Mac stands the solid.
- */
 @Composable
-fun CameraPanel(state: ScanState, onSend: () -> Unit, modifier: Modifier = Modifier, shot: Boolean = false) {
+fun CameraPanel(state: ScanState, onSend: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var granted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
@@ -190,17 +185,16 @@ fun CameraPanel(state: ScanState, onSend: () -> Unit, modifier: Modifier = Modif
         onDispose { sensors.unregisterListener(listener) }
     }
 
-    fun capture(use: (jpeg: ByteArray, tilt: Double, heading: Double?) -> Unit) {
+    fun capture(slot: Int) {
         if (busy) return
         busy = true
         val tiltAtShutter = tilt
-        val headingAtShutter = heading
         imageCapture.takePicture(worker, object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
                 val jpeg = runCatching { encodePhoto(image.toBitmap(), image.imageInfo.rotationDegrees) }.getOrNull()
                 image.close()
                 main.execute {
-                    if (jpeg != null) use(jpeg, tiltAtShutter, headingAtShutter) else message = "写真を保存できませんでした。"
+                    if (jpeg != null) state.take(slot, jpeg, tiltAtShutter) else message = "写真を保存できませんでした。"
                     busy = false
                 }
             }
@@ -217,11 +211,6 @@ fun CameraPanel(state: ScanState, onSend: () -> Unit, modifier: Modifier = Modif
     val current = heading?.let { (it / SLOT_DEGREES).roundToInt() % SLOTS }
     val tiltOk = tilt in MIN_TILT..MAX_TILT
     val hint = when {
-        shot -> when {
-            tilt < MIN_TILT -> "カメラを少し下に向けて、物体を見下ろしてください"
-            tilt > MAX_TILT -> "真上からではなく、斜め上から撮ってください"
-            else -> null
-        }
         heading == null -> null
         tilt < MIN_TILT -> "カメラを少し下に向けて、物体を見下ろしてください"
         tilt > MAX_TILT -> "真上からではなく、斜め上から撮ってください"
@@ -231,12 +220,9 @@ fun CameraPanel(state: ScanState, onSend: () -> Unit, modifier: Modifier = Modif
     }
     // Walking round: take each empty direction as the phone passes it, held still at a usable tilt.
     LaunchedEffect(heading, busy, still, tiltOk) {
-        if (shot) return@LaunchedEffect
         val h = heading ?: return@LaunchedEffect
         val slot = current ?: return@LaunchedEffect
-        if (!busy && still && tiltOk && state.photos[slot] == null && angleBetween(h, slot * SLOT_DEGREES) < CAPTURE_WINDOW) {
-            capture { jpeg, t, _ -> state.take(slot, jpeg, t) }
-        }
+        if (!busy && still && tiltOk && state.photos[slot] == null && angleBetween(h, slot * SLOT_DEGREES) < CAPTURE_WINDOW) capture(slot)
     }
 
     Box(modifier.fillMaxSize().background(Color.Black)) {
@@ -246,51 +232,27 @@ fun CameraPanel(state: ScanState, onSend: () -> Unit, modifier: Modifier = Modif
             Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)).padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (shot) {
-                Text("物体全体が枠に入るように撮影してください", color = Color.White, fontSize = 15.sp)
-                Text("写真の物体に立体を重ねて、展開図に開きます　・　傾き ${tilt.roundToInt()}°", color = Color.White, fontSize = 13.sp)
-            } else {
-                Text("物体を枠に入れたまま、ゆっくり周りを一周してください", color = Color.White, fontSize = 15.sp)
-                Text("撮影済み ${state.count} / $SLOTS 方向　・　傾き ${tilt.roundToInt()}°", color = Color.White, fontSize = 15.sp)
-            }
-            (state.error.takeIf { shot } ?: message ?: hint)?.let { Text(it, color = Color(0xFFFFDA43), fontSize = 13.sp) }
+            Text("物体を枠に入れたまま、ゆっくり周りを一周してください", color = Color.White, fontSize = 15.sp)
+            Text("撮影済み ${state.count} / $SLOTS 方向　・　傾き ${tilt.roundToInt()}°", color = Color.White, fontSize = 15.sp)
+            (message ?: hint)?.let { Text(it, color = Color(0xFFFFDA43), fontSize = 13.sp) }
         }
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)).padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (shot) {
-                if (state.locating) {
-                    CircularProgressIndicator(color = Color.White)
-                    Text("写真の物体に立体を合わせています…", color = Color.White, fontSize = 13.sp)
+            OrbitRing(state, heading, Modifier.size(120.dp))
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { torch = !torch }) { Text(if (torch) "ライト ON" else "ライト OFF", color = Color.White) }
+                Button(onClick = { capture(current ?: state.photos.indexOfFirst { it == null }.coerceAtLeast(0)) }, enabled = !busy) {
+                    Text(if (busy) "撮影中" else "この向きで撮る")
                 }
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { torch = !torch }) { Text(if (torch) "ライト ON" else "ライト OFF", color = Color.White) }
-                    Button(onClick = { capture { jpeg, t, h -> state.locate(jpeg, t, h) } }, enabled = !busy && !state.locating) {
-                        Text(if (busy) "撮影中" else "撮影して重ねる")
-                    }
-                }
-                OutlinedButton(onClick = { state.showResult() }, modifier = Modifier.padding(top = 8.dp)) {
-                    Text("撮影せずに結果を見る", color = Color.White)
-                }
-            } else {
-                OrbitRing(state, heading, Modifier.size(120.dp))
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { torch = !torch }) { Text(if (torch) "ライト ON" else "ライト OFF", color = Color.White) }
-                    Button(onClick = {
-                        val slot = current ?: state.photos.indexOfFirst { it == null }.coerceAtLeast(0)
-                        capture { jpeg, t, _ -> state.take(slot, jpeg, t) }
-                    }, enabled = !busy) {
-                        Text(if (busy) "撮影中" else "この向きで撮る")
-                    }
-                }
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { state.restart() }) { Text("最初から", color = Color.White) }
-                    Button(onClick = onSend, enabled = state.count >= MIN_PHOTOS) { Text("Macで解析") }
-                }
-                if (state.count < MIN_PHOTOS) {
-                    Text("あと ${MIN_PHOTOS - state.count} 方向以上撮ると解析できます", color = Color.White, fontSize = 12.sp)
-                }
+            }
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { state.restart() }) { Text("最初から", color = Color.White) }
+                Button(onClick = onSend, enabled = state.count >= MIN_PHOTOS) { Text("Macで解析") }
+            }
+            if (state.count < MIN_PHOTOS) {
+                Text("あと ${MIN_PHOTOS - state.count} 方向以上撮ると解析できます", color = Color.White, fontSize = 12.sp)
             }
         }
     }

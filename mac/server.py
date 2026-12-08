@@ -2,7 +2,9 @@
 import base64
 import io
 import json
+import shutil
 import time
+from pathlib import Path
 import uuid
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -16,6 +18,24 @@ from scipy import ndimage
 MAX_REQUEST = 8 * 1024 * 1024
 SCENES = {}  # scene id -> what /api/v3/locate needs; the latest few scans, in memory only
 KEEP_SCENES = 4
+CAPTURES = Path(__file__).resolve().parent / "captures"  # each scan's photos, to reproduce real-world failures
+KEEP_CAPTURES = 20
+
+
+def save_capture(request, outcome):
+    """captures/<time>/: the photos, the phone's tilts and what came of them. Only the latest few are kept."""
+    try:
+        folder = CAPTURES / time.strftime("%Y%m%d-%H%M%S")
+        folder.mkdir(parents=True, exist_ok=True)
+        for slot, image in enumerate(request.get("images") or []):
+            if isinstance(image, str):
+                (folder / f"slot{slot:02d}.jpg").write_bytes(base64.b64decode(image.split(",")[-1]))
+        (folder / "scan.json").write_text(json.dumps({"tilt": request.get("tilt"), "outcome": outcome}, ensure_ascii=False, indent=1))
+        for old in sorted(p for p in CAPTURES.iterdir() if p.is_dir())[:-KEEP_CAPTURES]:
+            shutil.rmtree(old, ignore_errors=True)
+        print(f"保存: {folder}", flush=True)
+    except (OSError, ValueError, TypeError, AttributeError) as exc:  # a full disk must not cost the user their result
+        print(f"保存できませんでした: {exc}", flush=True)
 
 
 def without_shadow(rgb, background, binary):
@@ -244,6 +264,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path not in ("/infer", "/orbit", "/reconstruct", "/api/v3/reconstruct", "/api/v3/locate"):
             return self.reply(404, {"error": "unknown path"})
         start = time.time()
+        request = None
         try:
             length = int(self.headers.get("Content-Length", 0))
             if not 0 < length <= MAX_REQUEST:
@@ -258,7 +279,11 @@ class Handler(BaseHTTPRequestHandler):
                 mesh = {"/orbit": False, "/reconstruct": True, "/api/v3/reconstruct": "overlay"}[self.path]
                 result = infer_orbit(request["images"], with_mesh=mesh, tilts=tilts(request) if mesh == "overlay" else None)
         except (ValueError, TypeError, KeyError, AttributeError, OSError, UnidentifiedImageError, Image.DecompressionBombError) as exc:
+            if self.path == "/api/v3/reconstruct" and isinstance(request, dict):
+                save_capture(request, {"error": str(exc)})
             return self.reply(422, {"error": str(exc)})
+        if self.path == "/api/v3/reconstruct":
+            save_capture(request, {"kind": result["kind"], "dimensions": result["dimensions"], "rough": result["overlay"]["rough"]})
         print(f"完了: {time.time()-start:.1f}秒", flush=True)
         self.reply(200, result)
 

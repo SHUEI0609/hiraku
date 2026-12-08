@@ -1,4 +1,5 @@
 import base64
+import cv2
 import io
 import unittest
 import numpy as np
@@ -175,3 +176,20 @@ class LocateTest(unittest.TestCase):
         from server import locate_photo
         with self.assertRaisesRegex(ValueError, "もう一度スキャン"):
             locate_photo({"scene_id": "nope", "image": ""})
+
+
+class RealWorldTest(unittest.TestCase):
+    """Phones give a few bad outlines or off tilts: still a (rough) result, not 'retake'."""
+
+    def test_bad_outlines_and_tilts_still_reconstruct(self):
+        import bench_synthetic as bench
+        verts, faces, frames, _ = bench.sweep("cylinder", 0)
+        bad = frames[:]
+        corner = np.zeros((640, 480, 3), np.uint8) + 235
+        corner[20:120, 20:90] = (40, 40, 160)  # another object, in a corner
+        ok, jpeg = cv2.imencode(".jpg", corner)
+        for slot in (2, 6, 9):
+            bad[slot] = base64.b64encode(jpeg.tobytes()).decode()
+        result = infer_orbit(bad, with_mesh="overlay", tilts=[70.] * 12)  # far steeper than the 20 degrees shot
+        self.assertIn(result["kind"], ("CYLINDER", "FRUSTUM", "CONE"))
+        self.assertIn("rough", result["overlay"])

@@ -86,7 +86,6 @@ private val Colors = lightColorScheme(
     background = Color.White, onBackground = Ink, surface = Color.White, onSurface = Ink,
     surfaceVariant = Color(0xFFEEF1F4), onSurfaceVariant = Quiet, outline = Color(0xFF787F89),
 )
-private const val MIN_MATCH = 0.6 // the Mac's own cut-off for photos that don't fit the 3D shape
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -129,14 +128,14 @@ fun ShapeScan(state: ScanState = viewModel()) {
     }
 
     // From the photo for the solid, back means the result (the orbit's photos are kept either way).
-    val back = { if (state.page == Page.SHOT) state.showResult() else state.backToCamera() }
+    val back = { state.backToCamera() }
     BackHandler(state.page != Page.CAMERA) { back() }
 
     Column(Modifier.fillMaxSize()) {
         AppHeader(
             showBack = state.page != Page.CAMERA,
             onBack = back,
-            backLabel = if (state.page == Page.SHOT) "結果に戻る" else "撮影に戻る",
+            backLabel = "撮影に戻る",
         ) {
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "その他") }
@@ -145,18 +144,12 @@ fun ShapeScan(state: ScanState = viewModel()) {
                     DropdownMenuItem(text = { Text("JSONを開く") }, onClick = { menu = false; openJson.launch(arrayOf("application/json")) })
                     if (project != null && state.page == Page.RESULT) {
                         DropdownMenuItem(text = { Text("形と寸法を修正") }, onClick = { menu = false; editing = true })
-                        if (state.reconstruction?.scene != null) {
-                            DropdownMenuItem(text = { Text(if (state.shot == null) "物体を撮影して重ねる" else "別の写真を撮って重ねる") }, onClick = {
-                                menu = false
-                                state.error = null
-                                state.page = Page.SHOT
-                            })
-                        }
                         if (state.reconstruction != null) {
                             DropdownMenuItem(text = { Text(if (state.viewSlot == null) "写真に重ねる" else "写真を隠す") }, onClick = {
                                 menu = false
                                 state.viewSlot = if (state.viewSlot != null) null
-                                else if (state.shot != null) SHOT else state.reconstruction?.views?.firstOrNull { it.used }?.slot
+                                else state.reconstruction?.views?.firstOrNull { it.used && it.slot == 0 }?.slot
+                                    ?: state.reconstruction?.views?.firstOrNull { it.used }?.slot
                             })
                         }
                         DropdownMenuItem(text = { Text("撮り直す") }, onClick = { menu = false; state.restart() })
@@ -177,7 +170,6 @@ fun ShapeScan(state: ScanState = viewModel()) {
             when (state.page) {
                 Page.CAMERA -> CameraPanel(state, onSend = { if (state.host.isBlank()) hostDialog = true else state.send() })
                 Page.ANALYZING -> Analyzing(state, onHost = { hostDialog = true })
-                Page.SHOT -> CameraPanel(state, onSend = {}, shot = true)
                 Page.RESULT -> if (project != null) ResultPanel(state, project)
             }
         }
@@ -257,7 +249,7 @@ fun ResultPanel(state: ScanState, project: Project) {
     val reconstruction = state.reconstruction
     val opening = remember { Animatable(state.opening) }
     LaunchedEffect(project) { opening.snapTo(state.opening) }
-    // Just stood on the new photo: let it open by itself.
+    // Just analysed: let it open by itself on the photo.
     LaunchedEffect(state.autoplay) {
         if (!state.autoplay) return@LaunchedEffect
         state.autoplay = false
@@ -267,12 +259,11 @@ fun ResultPanel(state: ScanState, project: Project) {
         state.opening = 1f
     }
     val slot = state.viewSlot
-    val shot = state.shot
-    val camera = if (slot == SHOT) shot?.camera else reconstruction?.views?.firstOrNull { it.slot == slot }?.camera
-    val photo = remember(slot, shot, state.photos.toList()) { decode(if (slot == SHOT) shot?.jpeg else slot?.let { state.photos.getOrNull(it) }) }
+    val camera = reconstruction?.views?.firstOrNull { it.slot == slot }?.camera
+    val photo = remember(slot, state.photos.toList()) { decode(slot?.let { state.photos.getOrNull(it) }) }
     val placement = reconstruction?.placements?.get(shape.kind)
     val anchor = if (camera != null && photo != null && placement != null) PhotoAnchor(photo, camera, reconstruction.modelToWorld, placement) else null
-    val poorFit = slot == SHOT && shot != null && shot.score < MIN_MATCH
+    val rough = project.estimated && reconstruction?.rough == true
 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -280,14 +271,14 @@ fun ResultPanel(state: ScanState, project: Project) {
             Text(
                 when {
                     !project.estimated -> "指定した寸法"
-                    poorFit -> "大まかな推定 · 寸法は比率"
+                    rough -> "大まかな推定 · 寸法は比率"
                     else -> "推定 · 寸法は比率"
                 },
                 fontSize = 13.sp, color = Quiet,
             )
-            if (poorFit) {
+            if (rough) {
                 Text(
-                    "写真の物体と輪郭が合っていません（一致度 ${(shot!!.score * 100).roundToInt()}%）。物体全体が写るように撮り直してください。",
+                    "写真ごとの輪郭が一部食い違っていました。形がずれていたら、物体を中央に保って撮り直してください。",
                     fontSize = 12.sp, color = Color(0xFFC62828), modifier = Modifier.padding(horizontal = 24.dp),
                 )
             }

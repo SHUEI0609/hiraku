@@ -25,12 +25,9 @@ class Reconstruction(
     val modelToWorld: ModelToWorld,
     val vertices: FloatArray,
     val faces: IntArray,
-    /** The Mac keeps the scan under this id, to place the solid on one more photo (/api/v3/locate). */
-    val scene: String?,
+    /** The photos' outlines disagree: a rough estimate. */
+    val rough: Boolean,
 )
-
-/** A new photo's camera, found by the Mac; [score] is how well the 3D shape's outline covers the photo's (0-1). */
-class Located(val camera: CameraView, val score: Double)
 
 class MacError(message: String) : Exception(message)
 
@@ -65,29 +62,6 @@ object MacApi {
         val json = runCatching { JSONObject(text) }.getOrNull() ?: throw MacError("Macの応答を読めません（HTTP $code）。")
         if (code != 200) throw MacError(json.optString("error", "HTTP $code"))
         return parse(json)
-    }
-
-    /** Camera of one more photo of the scanned object. [heading]: degrees round it, as the orbit's slots. */
-    suspend fun locate(host: String, scene: String, photo: ByteArray, tilt: Double, heading: Double?): Located {
-        val body = JSONObject()
-            .put("scene_id", scene)
-            .put("image", Base64.encodeToString(photo, Base64.NO_WRAP))
-            .put("tilt", tilt)
-            .put("heading", heading ?: JSONObject.NULL)
-        val (code, text) = request("http://${host.trim()}:$PORT/api/v3/locate", body.toString())
-        if (code == 404) throw MacError("Mac側のサーバーが古いため、ShapeScan Mac 3.2 以降に更新してください。")
-        val json = runCatching { JSONObject(text) }.getOrNull() ?: throw MacError("Macの応答を読めません（HTTP $code）。")
-        if (code != 200) throw MacError(json.optString("error", "HTTP $code"))
-        val view = json.getJSONObject("view")
-        return Located(camera(view, view.getDouble("elevation")), view.getDouble("score"))
-    }
-
-    private fun camera(o: JSONObject, elevation: Double): CameraView {
-        val offset = o.getJSONArray("offset")
-        return CameraView(
-            o.getDouble("theta"), o.optDouble("elevation", elevation), o.getDouble("scale"), o.getDouble("focal"),
-            offset.getDouble(0), offset.getDouble(1),
-        )
     }
 
     /** Blocking HTTP on the IO pool; cancelling the coroutine disconnects, which ends a pending read. */
@@ -133,7 +107,12 @@ object MacApi {
         val views = overlay.getJSONArray("views").let { array ->
             List(array.length()) { i ->
                 val o = array.getJSONObject(i)
-                MacView(o.getInt("slot"), camera(o, elevation), o.getBoolean("used"))
+                val offset = o.getJSONArray("offset")
+                val camera = CameraView(
+                    o.getDouble("theta"), o.optDouble("elevation", elevation), o.getDouble("scale"), o.getDouble("focal"),
+                    offset.getDouble(0), offset.getDouble(1),
+                )
+                MacView(o.getInt("slot"), camera, o.getBoolean("used"))
             }
         }
         val solids = overlay.getJSONObject("solids")
@@ -157,7 +136,7 @@ object MacApi {
         return Reconstruction(
             kind, shapes, placements, views,
             ModelToWorld(V3(c.getDouble(0), c.getDouble(1), c.getDouble(2)), m2w.getDouble("scale")),
-            vertices, faces, json.optString("scene_id").ifEmpty { null },
+            vertices, faces, overlay.optBoolean("rough"),
         )
     }
 }

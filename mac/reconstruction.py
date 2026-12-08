@@ -19,6 +19,7 @@ FINE_STEPS = np.deg2rad([-2.5, -1.25, 1.25, 2.5])
 SCALES = (.94, .97, 1.03, 1.06)
 MAX_DRIFT = np.deg2rad(20)
 MIN_SCORE = .6
+ROUGH_AGREE = .75  # when no voxel is inside every outline: keep those inside 3/4 of them (a few bad masks)
 PENALTY = .004  # IoU per degree away from the sensor angle
 # shortcut: phone renderer cost is unknown; raise after measuring on the Redmi 12 5G.
 MAX_FACES = 8000
@@ -153,9 +154,10 @@ def refine(views, phi, n, rounds, loose_first=True):
             v.theta, v.scale, v.offset, v.score = theta, scale, offset, score
 
 
-def hull(views, phi, n):
+def hull(views, phi, n, agree=1.):
+    """The visual hull: voxels inside the outlines of all views ([agree] = 1) or of that share of them."""
     xs, ys, step = make_grid(views, phi, n)
-    volume = carve(views, phi, xs, ys).all(0)
+    volume = carve(views, phi, xs, ys).mean(0) >= agree - 1e-9
     labels, count = ndimage.label(volume)
     if count > 1:
         volume = labels == np.argmax(np.bincount(labels.ravel())[1:])+1
@@ -223,7 +225,10 @@ def reconstruct(angles, masks, tilts=None, log=print):
             if measured:  # phi is then a shared correction to the phones' tilts (their differences are kept)
                 v.phi = base + phi
         refine(views, phi, 40, 3)
-        volume, _, ys, _ = hull([v for v in views if v.score >= MIN_SCORE] or views, phi, 40)
+        agreeing = [v for v in views if v.score >= MIN_SCORE] or views
+        volume, _, ys, _ = hull(agreeing, phi, 40)
+        if volume.sum() < 12:
+            volume, _, ys, _ = hull(agreeing, phi, 40, ROUGH_AGREE)
         if volume.sum() < 12:
             return None
         return dict(phi=phi, iou=np.mean([v.score for v in views]), flat=flatness(volume, ys),
@@ -232,8 +237,15 @@ def reconstruct(angles, masks, tilts=None, log=print):
     # tilt. Symmetric objects agree at any tilt, so lean towards a typical handheld 20 degrees.
     # With the phone's tilts: small shared corrections, preferring none.
     prior = 0 if measured else 20
-    pick = lambda trials: max(trials, key=lambda t: t["iou"] - .001*abs(np.rad2deg(t["phi"]) - prior))
-    trials = [t for t in map(attempt, np.deg2rad([-4, -2, 0, 2, 4]) if measured else ELEVATIONS) if t]
+    # Measured: a shift must earn its keep (.002 IoU per degree) to overrule the phone.
+    weight = .002 if measured else .001
+    pick = lambda trials: max(trials, key=lambda t: t["iou"] - weight*abs(np.rad2deg(t["phi"]) - prior))
+    # A phone's tilt can be off by a lot (how it is held, a sensor quirk): coarse shared shifts too, at a cost.
+    shifts = np.deg2rad(sorted({-4, -2, 0, 2, 4, *range(-50, 31, 10)}))
+    trials = [t for t in map(attempt, shifts if measured else ELEVATIONS) if t]
+    if not trials and measured:
+        log("復元: スマホの傾きでは輪郭が重ならないため、傾きを使わずにやり直します")
+        return reconstruct(angles, masks, None, log)
     if not trials:
         raise ValueError("輪郭の重なりが少ないため、カメラの高さをそろえて再撮影してください")
     flat = min(t["flat"] for t in trials) + .05
@@ -254,6 +266,10 @@ def reconstruct(angles, masks, tilts=None, log=print):
     log(f"復元: 俯角{np.rad2deg(phi):.0f}度{'（スマホの傾きから）' if measured else ''}, 使用{len(used)}/{len(views)}方向, 一致度 " +
         " ".join(f"{np.rad2deg(v.slot):.0f}°:{v.score:.2f}({np.rad2deg(v.theta-v.slot):+.0f}°)" for v in views))
     volume, xs, ys, step = hull(used, phi, 96)
+    rough = volume.sum() < 12 or np.mean([v.score for v in used]) < MIN_SCORE
+    if volume.sum() < 12:
+        log("復元: 全方向の輪郭が重なる部分がないため、3/4の方向が重なる部分を使います（大まかな推定）")
+        volume, xs, ys, step = hull(used, phi, 96, ROUGH_AGREE)
     if volume.sum() < 12:
         raise ValueError("輪郭の重なりが少ないため、カメラの高さをそろえて再撮影してください")
     field = ndimage.gaussian_filter(np.pad(volume.astype("f"), 2), .8)
@@ -292,6 +308,7 @@ def reconstruct(angles, masks, tilts=None, log=print):
         else:  # a bottle's neck is a step, not a taper: then the better of cylinder and cone
             kind = "FRUSTUM" if frustum["linear"] > LINEAR else frustum["simple"]
     overlay = {
+        "rough": bool(rough),  # the photos' outlines disagree: show the result as a rough estimate
         # world = center + scale * model; project world points as View.project does.
         "model_to_world": {"center": [round(float(v), 5) for v in mid], "scale": round(float(size), 5)},
         "elevation": round(float(phi), 5),

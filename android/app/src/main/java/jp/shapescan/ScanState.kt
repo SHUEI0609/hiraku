@@ -11,15 +11,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-enum class Page { CAMERA, ANALYZING, SHOT, RESULT }
+enum class Page { CAMERA, ANALYZING, RESULT }
 
 const val SLOTS = 12
-
-/** [ScanState.viewSlot] for the photo taken after the analysis. */
-const val SHOT = -1
-
-/** The photo taken after the analysis, with the camera the Mac found for it. */
-class Shot(val jpeg: ByteArray, val camera: CameraView, val score: Double)
 
 /** Everything on screen: the orbit's photos, the Mac's answer and the shape being unfolded. */
 class ScanState : ViewModel() {
@@ -36,13 +30,10 @@ class ScanState : ViewModel() {
     var project by mutableStateOf<Project?>(null)
     var opening by mutableFloatStateOf(0f)
 
-    var shot by mutableStateOf<Shot?>(null)
-    var locating by mutableStateOf(false)
-
-    /** Unfold on its own once the result shows (after the solid is set on a new photo). */
+    /** Open by itself once the result shows (straight after an analysis). */
     var autoplay by mutableStateOf(false)
 
-    /** Photo to draw on (slot, or [SHOT]), or null for the turnable 3D view. */
+    /** Photo to draw on (slot), or null for the turnable 3D view. */
     var viewSlot by mutableStateOf<Int?>(null)
     var error by mutableStateOf<String?>(null)
     private var analysis: Job? = null
@@ -61,30 +52,8 @@ class ScanState : ViewModel() {
                 val result = MacApi.reconstruct(host, photos.toList(), tilts.toList())
                 reconstruction = result
                 project = Project(result.shapes.getValue(result.kind), estimated = true)
-                viewSlot = result.views.firstOrNull { it.used }?.slot
-                shot = null
-                opening = 0f
-                // Next: a photo of the object to stand the solid on; a Mac without /api/v3/locate gives no scene.
-                page = if (result.scene != null) Page.SHOT else Page.RESULT
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                error = describe(e)
-            }
-        }
-    }
-
-    /** A photo of the scanned object: the Mac finds its camera, then the solid stands on it and unfolds. */
-    fun locate(jpeg: ByteArray, tilt: Double, heading: Double?) {
-        val scene = reconstruction?.scene ?: return
-        analysis?.cancel()
-        error = null
-        locating = true
-        analysis = viewModelScope.launch {
-            try {
-                val found = MacApi.locate(host, scene, jpeg, tilt, heading)
-                shot = Shot(jpeg, found.camera, found.score)
-                viewSlot = SHOT
+                // The front: the first photo, where the orbit began, if the Mac could use it.
+                viewSlot = result.views.firstOrNull { it.used && it.slot == 0 }?.slot ?: result.views.firstOrNull { it.used }?.slot
                 opening = 0f
                 autoplay = true
                 page = Page.RESULT
@@ -92,17 +61,8 @@ class ScanState : ViewModel() {
                 throw e
             } catch (e: Exception) {
                 error = describe(e)
-            } finally {
-                locating = false
             }
         }
-    }
-
-    /** Skip or leave the new photo: the result on the orbit's photos. */
-    fun showResult() {
-        analysis?.cancel()
-        error = null
-        page = Page.RESULT
     }
 
     /** Back to the camera, keeping the photos (to fill missing directions or retake some). */
@@ -121,14 +81,12 @@ class ScanState : ViewModel() {
         startHeading = null
         reconstruction = null
         project = null
-        shot = null
         opening = 0f
     }
 
     fun open(value: Project) {
         backToCamera()
         reconstruction = null
-        shot = null
         viewSlot = null
         project = value
         opening = 0f
