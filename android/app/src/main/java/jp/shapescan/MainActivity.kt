@@ -14,6 +14,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.StrokeCap
+import kotlin.random.Random
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -265,8 +268,46 @@ fun ResultPanel(state: ScanState, project: Project) {
     val anchor = if (camera != null && photo != null && placement != null) PhotoAnchor(photo, camera, reconstruction.modelToWorld, placement) else null
     val rough = project.estimated && reconstruction?.rough == true
 
+    // The quiz: stars are kept on the phone; one for a right answer at the first try.
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("hiraku", Context.MODE_PRIVATE) }
+    var stars by remember { mutableIntStateOf(prefs.getInt("stars", 0)) }
+    val choices = remember(project) { quizChoices(shape.kind, Random(project.hashCode())) }
+    var tried by remember(project) { mutableStateOf(setOf<ShapeKind>()) }
+    var mark by remember(project) { mutableStateOf<Boolean?>(null) } // true ○, false ×
+    fun answer(kind: ShapeKind) {
+        if (mark == true) return
+        if (kind == shape.kind) {
+            mark = true
+            Chime.right()
+            if (tried.isEmpty()) {
+                stars += 1
+                prefs.edit().putInt("stars", stars).apply()
+            }
+            scope.launch {
+                delay(1600)
+                mark = null
+                state.quizzing = false
+                state.autoplay = true
+            }
+        } else {
+            mark = false
+            tried = tried + kind
+            Chime.wrong()
+            scope.launch {
+                delay(900)
+                if (mark == false) mark = null
+            }
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (state.quizzing) {
+                Text("この りったいの なまえは？", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                Text("★ $stars", fontSize = 16.sp, color = Quiet)
+                return@Column
+            }
             Text(shape.kind.title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Text(
                 when {
@@ -283,12 +324,27 @@ fun ResultPanel(state: ScanState, project: Project) {
                 )
             }
         }
-        UnfoldView(
-            shape, opening.value, anchor,
-            mesh = reconstruction?.let { MeshModel(it.vertices, it.faces) }?.takeIf { anchor == null },
-            placement = placement,
-            modifier = Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant),
-        )
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            UnfoldView(
+                shape, opening.value, anchor,
+                mesh = reconstruction?.let { MeshModel(it.vertices, it.faces) }?.takeIf { anchor == null },
+                placement = placement,
+                modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
+            )
+            mark?.let { right -> Mark(right, if (right && tried.isEmpty()) "せいかい！ ★ を もらったよ" else if (right) "せいかい！" else "ちがうよ。もういちど！") }
+        }
+        if (state.quizzing) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (kind in choices) {
+                    OutlinedButton(
+                        onClick = { answer(kind) },
+                        enabled = kind !in tried,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    ) { Text(kind.title, fontSize = 22.sp, color = if (kind in tried) Quiet else Ink) }
+                }
+            }
+            return@Column
+        }
         Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Slider(
                 value = opening.value,
@@ -322,6 +378,25 @@ fun ResultPanel(state: ScanState, project: Project) {
             ) { Text(if (closed) "ひらく" else "とじる") }
             TextButton(onClick = { state.backToCamera() }) { Text("べつの むきから とる", color = Ink) }
         }
+    }
+}
+
+/** The quiz's big red ○ (right) or × (wrong) over the photo, with a word under it. */
+@Composable
+private fun Mark(right: Boolean, words: String) {
+    val red = Color(0xFFE53935)
+    Column(Modifier.fillMaxSize().semantics { contentDescription = words }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Canvas(Modifier.size(220.dp)) {
+            val stroke = Stroke(26.dp.toPx(), cap = StrokeCap.Round)
+            val r = size.minDimension / 2 - stroke.width
+            if (right) drawCircle(red, r, center, style = stroke)
+            else {
+                drawLine(red, Offset(center.x - r, center.y - r), Offset(center.x + r, center.y + r), stroke.width, StrokeCap.Round)
+                drawLine(red, Offset(center.x + r, center.y - r), Offset(center.x - r, center.y + r), stroke.width, StrokeCap.Round)
+            }
+        }
+        Text(words, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White,
+            modifier = Modifier.background(red, CircleShape).padding(horizontal = 20.dp, vertical = 8.dp))
     }
 }
 

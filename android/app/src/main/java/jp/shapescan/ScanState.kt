@@ -33,8 +33,11 @@ class ScanState : ViewModel() {
     var project by mutableStateOf<Project?>(null)
     var opening by mutableFloatStateOf(0f)
 
-    /** Open by itself once the result shows (straight after an analysis). */
+    /** Open by itself once the result shows (straight after the quiz). */
     var autoplay by mutableStateOf(false)
+
+    /** 「この りったいの なまえは？」 is asked before the result opens (straight after an analysis). */
+    var quizzing by mutableStateOf(false)
 
     /** Photo to draw on (slot), or null for the turnable 3D view. */
     var viewSlot by mutableStateOf<Int?>(null)
@@ -58,7 +61,7 @@ class ScanState : ViewModel() {
                 // The front: the first photo, where the orbit began, if the Mac could use it.
                 viewSlot = result.views.firstOrNull { it.used && it.slot == 0 }?.slot ?: result.views.firstOrNull { it.used }?.slot
                 opening = 0f
-                autoplay = true
+                quizzing = true
                 page = Page.RESULT
             } catch (e: CancellationException) {
                 throw e
@@ -89,6 +92,7 @@ class ScanState : ViewModel() {
 
     fun open(value: Project) {
         backToCamera()
+        quizzing = false
         reconstruction = null
         viewSlot = null
         project = value
@@ -97,6 +101,7 @@ class ScanState : ViewModel() {
     }
 
     fun correct(value: ShapeParameters) {
+        quizzing = false
         project = Project(value, estimated = false)
         opening = 0f
     }

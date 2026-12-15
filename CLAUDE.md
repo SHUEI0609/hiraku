@@ -41,8 +41,9 @@ ShapeScan 2.0（`jp.shapescan.hiraku.live17`、アプリ名「ひらく」）の
 | Capture.kt | 撮影画面。ゲーム回転ベクトルで向き、加速度センサーで傾きと揺れを測り、条件がそろうと自動撮影する |
 | TiltMeter.kt | 重力のローパス、傾き＝asin(g_z/\|g\|)、揺れ |
 | MacApi.kt | `/api/v3/reconstruct` の送受信（接続5秒、読み込み180秒）。`overlay.rough` で「大まかな推定」 |
-| ScanState.kt | ViewModel（CAMERA→ANALYZING→RESULT、12枚の写真と傾き、結果）。解析後は最初の写真（slot 0）に重ねて自動で開く |
+| ScanState.kt | ViewModel（CAMERA→ANALYZING→RESULT、12枚の写真と傾き、結果）。解析後は最初の写真（slot 0）に重ねてクイズ（`quizzing`）、正解後に自動で開く |
 | MainActivity.kt | 画面全体。ヘッダー（2.0と同じ ← / ひらく / ⋮）、解析中、結果（2.0と同じ配置と配色：写真＋立体、スライダー、ひらく、別角度からスキャン。その他の操作はメニュー）、形と寸法の修正、接続先ダイアログ |
+| Quiz.kt | 結果画面のクイズ「この りったいの なまえは？」の3択（`quizChoices`）と正解音・不正解音（`Chime`、AudioTrackでその場で合成）。正解で○、1回目で正解ならほし★が1つ増える（SharedPreferences "stars"）。正解すると自動で展開 |
 | NetDrawing.kt / Exports.kt | 展開図の描画、PNG/JSON保存・共有（2.0と同じJSON形式） |
 
 自動撮影の条件：その方向がまだ撮られていない、撮影位置±8度以内、揺れ0.35未満、傾き3〜55度。12方向（30度ごと）、6枚以上で解析できる。
